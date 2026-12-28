@@ -1,6 +1,8 @@
 import 'dart:typed_data';
 
+import 'bulk_media_item.dart';
 import 'character_options.dart';
+import 'e621_pool.dart';
 import 'post_rating.dart';
 import 'upload_whitelist.dart';
 
@@ -31,6 +33,9 @@ class UploadDraft {
     this.noAvailableSource = false,
     this.description = '',
     this.parentId = '',
+    this.useFirstAsParent = false,
+    this.bulkItems = const [],
+    this.poolDraft = const PoolDraft(),
   });
 
   final MediaSourceType sourceType;
@@ -54,9 +59,16 @@ class UploadDraft {
   final bool noAvailableSource;
   final String description;
   final String parentId;
+  final bool useFirstAsParent;
+  final List<BulkMediaItem> bulkItems;
+  final PoolDraft poolDraft;
 
-  /// Whether the user has selected a valid local file or a whitelisted URL.
+  /// Whether this draft represents a multi-file bulk upload batch.
+  bool get isBulk => bulkItems.length > 1;
+
+  /// Whether the user has selected a valid local file, bulk batch, or URL.
   bool get hasMedia {
+    if (bulkItems.isNotEmpty) return true;
     return switch (sourceType) {
       MediaSourceType.localFile =>
         (filePath != null && filePath!.isNotEmpty) || fileBytes != null,
@@ -110,6 +122,9 @@ class UploadDraft {
     bool? noAvailableSource,
     String? description,
     String? parentId,
+    bool? useFirstAsParent,
+    List<BulkMediaItem>? bulkItems,
+    PoolDraft? poolDraft,
     bool clearFile = false,
   }) {
     return UploadDraft(
@@ -138,6 +153,9 @@ class UploadDraft {
       noAvailableSource: noAvailableSource ?? this.noAvailableSource,
       description: description ?? this.description,
       parentId: parentId ?? this.parentId,
+      useFirstAsParent: useFirstAsParent ?? this.useFirstAsParent,
+      bulkItems: bulkItems ?? this.bulkItems,
+      poolDraft: poolDraft ?? this.poolDraft,
     );
   }
 }

@@ -1,6 +1,8 @@
 import 'dart:convert';
 
+import 'bulk_media_item.dart';
 import 'character_options.dart';
+import 'e621_pool.dart';
 import 'post_rating.dart';
 import 'upload_draft.dart';
 
@@ -10,13 +12,19 @@ class SavedUploadDraft {
     required this.id,
     required this.savedAt,
     required this.draft,
+    this.isRetryLater = false,
   });
 
   final String id;
   final DateTime savedAt;
   final UploadDraft draft;
+  final bool isRetryLater;
 
   String get displayTitle {
+    if (draft.isBulk) {
+      final first = draft.bulkItems.first.fileName;
+      return '${draft.bulkItems.length} files ($first, ...)';
+    }
     return switch (draft.sourceType) {
       MediaSourceType.localFile => draft.fileName ?? 'Local file',
       MediaSourceType.remoteUrl =>
@@ -28,6 +36,7 @@ class SavedUploadDraft {
   Map<String, dynamic> toJson() => <String, dynamic>{
     'id': id,
     'saved_at': savedAt.toUtc().toIso8601String(),
+    'is_retry_later': isRetryLater,
     'draft': _draftToJson(draft),
   };
 
@@ -42,7 +51,12 @@ class SavedUploadDraft {
         ? _draftFromJson(rawDraft)
         : const UploadDraft();
 
-    return SavedUploadDraft(id: id, savedAt: savedAt, draft: draft);
+    return SavedUploadDraft(
+      id: id,
+      savedAt: savedAt,
+      draft: draft,
+      isRetryLater: json['is_retry_later'] == true,
+    );
   }
 
   String toPrettyJson() => const JsonEncoder.withIndent('  ').convert(toJson());
@@ -70,6 +84,33 @@ class SavedUploadDraft {
       'no_available_source': draft.noAvailableSource,
       'description': draft.description,
       'parent_id': draft.parentId,
+      'use_first_as_parent': draft.useFirstAsParent,
+      if (draft.bulkItems.isNotEmpty)
+        'bulk_items': [
+          for (final item in draft.bulkItems)
+            <String, dynamic>{
+              'id': item.id,
+              'file_name': item.fileName,
+              'file_path': item.filePath,
+              'file_size_bytes': item.fileSizeBytes,
+              if (item.ratingOverride != null)
+                'rating_override': item.ratingOverride!.code,
+              if (item.additionalTags.isNotEmpty)
+                'additional_tags': item.additionalTags,
+            },
+        ],
+      if (draft.poolDraft.mode != PoolActionMode.none)
+        'pool_draft': <String, dynamic>{
+          'mode': draft.poolDraft.mode.name,
+          'name': draft.poolDraft.name,
+          'description': draft.poolDraft.description,
+          'category': draft.poolDraft.category.apiValue,
+          'existing_pool_id':
+              draft.poolDraft.existingPool?.id ??
+              draft.poolDraft.existingPoolId,
+          if (draft.poolDraft.pendingSlotPostIds.isNotEmpty)
+            'pending_slot_post_ids': draft.poolDraft.pendingSlotPostIds,
+        },
     };
   }
 
@@ -101,6 +142,52 @@ class SavedUploadDraft {
         .where((b) => bodyTags.contains(b.tag))
         .toSet();
 
+    final rawBulk = json['bulk_items'];
+    final bulkItems = <BulkMediaItem>[
+      if (rawBulk is List)
+        for (final item in rawBulk)
+          if (item is Map<String, dynamic>)
+            BulkMediaItem(
+              id: item['id']?.toString() ?? '',
+              fileName: item['file_name']?.toString() ?? 'file',
+              filePath: item['file_path'] as String?,
+              fileSizeBytes: (item['file_size_bytes'] as num?)?.toInt(),
+              ratingOverride: item['rating_override'] != null
+                  ? PostRating.values.firstWhere(
+                      (r) => r.code == item['rating_override'].toString(),
+                      orElse: () => rating,
+                    )
+                  : null,
+              additionalTags: _stringList(item['additional_tags']),
+            ),
+    ];
+
+    final rawPool = json['pool_draft'];
+    var poolDraft = const PoolDraft();
+    if (rawPool is Map<String, dynamic>) {
+      final modeName = rawPool['mode']?.toString();
+      final mode = PoolActionMode.values.firstWhere(
+        (m) => m.name == modeName,
+        orElse: () => PoolActionMode.none,
+      );
+      final rawSlots = rawPool['pending_slot_post_ids'];
+      final pendingSlots = <int?>[
+        if (rawSlots is List)
+          for (final s in rawSlots)
+            s == null
+                ? null
+                : (s is num ? s.toInt() : int.tryParse(s.toString())),
+      ];
+      poolDraft = PoolDraft(
+        mode: mode,
+        name: rawPool['name']?.toString() ?? '',
+        description: rawPool['description']?.toString() ?? '',
+        category: PoolCategory.fromApiValue(rawPool['category']?.toString()),
+        existingPoolId: (rawPool['existing_pool_id'] as num?)?.toInt(),
+        pendingSlotPostIds: pendingSlots,
+      );
+    }
+
     return UploadDraft(
       sourceType: sourceType,
       filePath: json['file_path'] as String?,
@@ -122,6 +209,9 @@ class SavedUploadDraft {
       noAvailableSource: json['no_available_source'] == true,
       description: json['description']?.toString() ?? '',
       parentId: json['parent_id']?.toString() ?? '',
+      useFirstAsParent: json['use_first_as_parent'] == true,
+      bulkItems: bulkItems,
+      poolDraft: poolDraft,
     );
   }
 

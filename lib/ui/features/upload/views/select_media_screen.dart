@@ -4,9 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:upload621/domain/models/allowed_media_formats.dart';
+import 'package:upload621/domain/models/bulk_media_item.dart';
+import 'package:upload621/domain/models/saved_upload_draft.dart';
 import 'package:upload621/domain/models/upload_draft.dart';
 import 'package:upload621/domain/models/upload_whitelist.dart';
 import 'package:upload621/ui/core/widgets/app_credit_footer.dart';
+import 'package:upload621/ui/core/widgets/media_thumbnail_card.dart';
 import 'package:upload621/ui/core/widgets/video_first_frame_preview.dart';
 
 import '../view_models/upload_flow_view_model.dart';
@@ -49,25 +52,58 @@ class _SelectMediaScreenState extends State<SelectMediaScreen> {
     super.dispose();
   }
 
-  Future<void> _pickImage() async {
+  Future<void> _pickImages({bool append = false}) async {
     try {
-      final file = await FilePicker.pickFile(
+      final files = await FilePicker.pickFiles(
         dialogTitle: 'Select Media to Upload',
         type: FileType.custom,
         allowedExtensions: AllowedMediaFormats.allowedExtensions,
       );
 
-      if (file == null) return;
-      final sizeBytes = await file.length();
-      final format = AllowedMediaFormats.matchFilenameOrUrl(file.name);
-      final isVideo = format?.isVideo == true;
-      final bytes = !isVideo ? await file.readAsBytes() : null;
-      await _applyPickedFile(
-        fileName: file.name,
-        filePath: file.path,
-        sizeBytes: sizeBytes,
-        bytes: bytes,
-      );
+      if (files.isEmpty) return;
+
+      final validItems = <BulkMediaItem>[];
+      final errors = <String>[];
+      for (final file in files) {
+        final sizeBytes = await file.length();
+        final validationError = AllowedMediaFormats.validateLocalFile(
+          fileName: file.name,
+          sizeBytes: sizeBytes,
+        );
+        if (validationError != null) {
+          errors.add('${file.name}: $validationError');
+          continue;
+        }
+        final format = AllowedMediaFormats.matchFilenameOrUrl(file.name);
+        final isVideo = format?.isVideo == true;
+        final bytes = !isVideo ? await file.readAsBytes() : null;
+        final filePath = file.path;
+        validItems.add(
+          BulkMediaItem(
+            id: (filePath != null && filePath.isNotEmpty)
+                ? filePath
+                : '${file.name}_${DateTime.now().microsecondsSinceEpoch}',
+            fileName: file.name,
+            filePath: filePath,
+            fileBytes: bytes,
+            fileSizeBytes: sizeBytes,
+          ),
+        );
+      }
+
+      if (!mounted) return;
+      if (errors.isNotEmpty) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(errors.first)));
+      }
+      if (validItems.isEmpty) return;
+
+      _urlController.clear();
+      if (append) {
+        widget.viewModel.addBulkFiles(validItems);
+      } else {
+        widget.viewModel.setBulkFiles(validItems);
+      }
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -77,51 +113,55 @@ class _SelectMediaScreenState extends State<SelectMediaScreen> {
 
   Future<void> _handleDroppedFiles(DropDoneDetails details) async {
     if (details.files.isEmpty) return;
-    final dropped = details.files.first;
     try {
-      final sizeBytes = await dropped.length();
-      final format = AllowedMediaFormats.matchFilenameOrUrl(dropped.name);
-      final isVideo = format?.isVideo == true;
-      final bytes = !isVideo ? await dropped.readAsBytes() : null;
-      await _applyPickedFile(
-        fileName: dropped.name,
-        filePath: dropped.path,
-        sizeBytes: sizeBytes,
-        bytes: bytes,
-      );
+      final validItems = <BulkMediaItem>[];
+      final errors = <String>[];
+      for (final dropped in details.files) {
+        final sizeBytes = await dropped.length();
+        final validationError = AllowedMediaFormats.validateLocalFile(
+          fileName: dropped.name,
+          sizeBytes: sizeBytes,
+        );
+        if (validationError != null) {
+          errors.add('${dropped.name}: $validationError');
+          continue;
+        }
+        final format = AllowedMediaFormats.matchFilenameOrUrl(dropped.name);
+        final isVideo = format?.isVideo == true;
+        final bytes = !isVideo ? await dropped.readAsBytes() : null;
+        validItems.add(
+          BulkMediaItem(
+            id: dropped.path.isNotEmpty
+                ? dropped.path
+                : '${dropped.name}_${DateTime.now().microsecondsSinceEpoch}',
+            fileName: dropped.name,
+            filePath: dropped.path,
+            fileBytes: bytes,
+            fileSizeBytes: sizeBytes,
+          ),
+        );
+      }
+
+      if (!mounted) return;
+      if (errors.isNotEmpty) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(errors.first)));
+      }
+      if (validItems.isEmpty) return;
+
+      _urlController.clear();
+      if (widget.viewModel.draft.isBulk ||
+          widget.viewModel.draft.sourceType == MediaSourceType.localFile) {
+        widget.viewModel.addBulkFiles(validItems);
+      } else {
+        widget.viewModel.setBulkFiles(validItems);
+      }
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Failed to load dropped file: $error')),
       );
     }
-  }
-
-  Future<void> _applyPickedFile({
-    required String fileName,
-    required String? filePath,
-    required int? sizeBytes,
-    required Uint8List? bytes,
-  }) async {
-    final validationError = AllowedMediaFormats.validateLocalFile(
-      fileName: fileName,
-      sizeBytes: sizeBytes,
-    );
-    if (validationError != null) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(validationError)));
-      return;
-    }
-
-    if (!mounted) return;
-    _urlController.clear();
-    widget.viewModel.setLocalFile(
-      fileName: fileName,
-      filePath: filePath,
-      bytes: bytes,
-      fileSizeBytes: sizeBytes,
-    );
   }
 
   Future<void> _pasteFromClipboard() async {
@@ -142,6 +182,77 @@ class _SelectMediaScreenState extends State<SelectMediaScreen> {
       builder: (dialogContext) {
         return StatefulBuilder(
           builder: (context, setDialogState) {
+            final retryDrafts = [
+              for (final d in drafts)
+                if (d.isRetryLater) d,
+            ];
+            final regularDrafts = [
+              for (final d in drafts)
+                if (!d.isRetryLater) d,
+            ];
+
+            Widget buildDraftTile(SavedUploadDraft item) {
+              final localTime = item.savedAt.toLocal();
+              final dateLabel =
+                  '${localTime.year}-${localTime.month.toString().padLeft(2, '0')}-${localTime.day.toString().padLeft(2, '0')} '
+                  '${localTime.hour.toString().padLeft(2, '0')}:${localTime.minute.toString().padLeft(2, '0')}';
+              final tagCount = item.draft.countedTagCount;
+              final sourceCount = item.draft.sourceUrls.length;
+              final subtitle =
+                  '${item.draft.rating.label} · $tagCount tags · '
+                  '${item.draft.noAvailableSource ? 'No source' : '$sourceCount sources'} · '
+                  'Saved $dateLabel';
+
+              return ListTile(
+                leading: Icon(
+                  item.isRetryLater
+                      ? Icons.replay_circle_filled_outlined
+                      : item.draft.sourceType == MediaSourceType.localFile
+                      ? Icons.insert_drive_file_outlined
+                      : item.draft.sourceType == MediaSourceType.remoteUrl
+                      ? Icons.link
+                      : Icons.edit_note,
+                  color: item.isRetryLater
+                      ? Theme.of(context).colorScheme.secondary
+                      : null,
+                ),
+                title: Text(
+                  item.displayTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: IconButton(
+                  tooltip: 'Delete draft',
+                  icon: const Icon(Icons.delete_outline, size: 20),
+                  onPressed: () async {
+                    await widget.viewModel.deleteSavedDraft(item.id);
+                    drafts = await widget.viewModel.loadSavedDrafts();
+                    setDialogState(() {});
+                  },
+                ),
+                onTap: () async {
+                  final messenger = ScaffoldMessenger.of(this.context);
+                  Navigator.of(dialogContext).pop();
+                  await widget.viewModel.resumeDraft(item);
+                  final missing = widget.viewModel.missingDraftFiles;
+                  if (missing.isNotEmpty) {
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Missing local file(s): ${missing.join(', ')}',
+                        ),
+                      ),
+                    );
+                  }
+                },
+              );
+            }
+
             return AlertDialog(
               title: const Text('Saved Drafts'),
               content: SizedBox(
@@ -158,59 +269,49 @@ class _SelectMediaScreenState extends State<SelectMediaScreen> {
                               ),
                         ),
                       )
-                    : ListView.separated(
-                        itemCount: drafts.length,
-                        separatorBuilder: (_, _) => const Divider(height: 1),
-                        itemBuilder: (context, index) {
-                          final item = drafts[index];
-                          final localTime = item.savedAt.toLocal();
-                          final dateLabel =
-                              '${localTime.year}-${localTime.month.toString().padLeft(2, '0')}-${localTime.day.toString().padLeft(2, '0')} '
-                              '${localTime.hour.toString().padLeft(2, '0')}:${localTime.minute.toString().padLeft(2, '0')}';
-                          final tagCount = item.draft.countedTagCount;
-                          final sourceCount = item.draft.sourceUrls.length;
-                          final subtitle =
-                              '${item.draft.rating.label} · $tagCount tags · '
-                              '${item.draft.noAvailableSource ? 'No source' : '$sourceCount sources'} · '
-                              'Saved $dateLabel';
-
-                          return ListTile(
-                            leading: Icon(
-                              item.draft.sourceType == MediaSourceType.localFile
-                                  ? Icons.insert_drive_file_outlined
-                                  : item.draft.sourceType ==
-                                        MediaSourceType.remoteUrl
-                                  ? Icons.link
-                                  : Icons.edit_note,
+                    : ListView(
+                        children: [
+                          if (retryDrafts.isNotEmpty) ...[
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
+                              child: Text(
+                                'Retry Later Uploads (${retryDrafts.length})',
+                                style: Theme.of(context).textTheme.labelLarge
+                                    ?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .secondary,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                              ),
                             ),
-                            title: Text(
-                              item.displayTitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                            for (var i = 0; i < retryDrafts.length; i++) ...[
+                              if (i > 0) const Divider(height: 1),
+                              buildDraftTile(retryDrafts[i]),
+                            ],
+                            if (regularDrafts.isNotEmpty)
+                              const SizedBox(height: 12),
+                          ],
+                          if (regularDrafts.isNotEmpty) ...[
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
+                              child: Text(
+                                'Saved Drafts (${regularDrafts.length})',
+                                style: Theme.of(context).textTheme.labelLarge
+                                    ?.copyWith(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .primary,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                              ),
                             ),
-                            subtitle: Text(
-                              subtitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            trailing: IconButton(
-                              tooltip: 'Delete draft',
-                              icon: const Icon(Icons.delete_outline, size: 20),
-                              onPressed: () async {
-                                await widget.viewModel.deleteSavedDraft(
-                                  item.id,
-                                );
-                                drafts = await widget.viewModel
-                                    .loadSavedDrafts();
-                                setDialogState(() {});
-                              },
-                            ),
-                            onTap: () async {
-                              Navigator.of(dialogContext).pop();
-                              await widget.viewModel.resumeDraft(item);
-                            },
-                          );
-                        },
+                            for (var i = 0; i < regularDrafts.length; i++) ...[
+                              if (i > 0) const Divider(height: 1),
+                              buildDraftTile(regularDrafts[i]),
+                            ],
+                          ],
+                        ],
                       ),
               ),
               actions: [
@@ -276,14 +377,28 @@ class _SelectMediaScreenState extends State<SelectMediaScreen> {
                           ? Border.all(color: colorScheme.primary, width: 2)
                           : null,
                     ),
-                    child: _MediaPreviewCard(
-                      draft: draft,
-                      onPickImage: _pickImage,
-                      onClear: () {
-                        _urlController.clear();
-                        widget.viewModel.clearMedia();
-                      },
-                    ),
+                    child: draft.isBulk
+                        ? _BulkMediaQueueCard(
+                            items: draft.bulkItems,
+                            onReorder: widget.viewModel.reorderBulkItems,
+                            onMove: widget.viewModel.moveBulkItem,
+                            onRemove: widget.viewModel.removeBulkItem,
+                            onSortByFilename:
+                                widget.viewModel.sortBulkItemsByFilename,
+                            onAddMore: () => _pickImages(append: true),
+                            onClearAll: () {
+                              _urlController.clear();
+                              widget.viewModel.clearMedia();
+                            },
+                          )
+                        : _MediaPreviewCard(
+                            draft: draft,
+                            onPickImage: () => _pickImages(append: false),
+                            onClear: () {
+                              _urlController.clear();
+                              widget.viewModel.clearMedia();
+                            },
+                          ),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -291,12 +406,14 @@ class _SelectMediaScreenState extends State<SelectMediaScreen> {
                   children: [
                     Expanded(
                       child: FilledButton.tonalIcon(
-                        onPressed: _pickImage,
+                        onPressed: () => _pickImages(append: draft.isBulk),
                         icon: const Icon(Icons.photo_library_outlined),
                         label: Text(
-                          draft.sourceType == MediaSourceType.localFile
-                              ? 'Change File'
-                              : 'Select File from Device',
+                          draft.isBulk
+                              ? 'Add More Files'
+                              : draft.sourceType == MediaSourceType.localFile
+                              ? 'Change / Add Files'
+                              : 'Select File(s) from Device',
                         ),
                         style: FilledButton.styleFrom(
                           padding: const EdgeInsets.symmetric(vertical: 14),
@@ -827,6 +944,196 @@ class _WhitelistedDomainsCard extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _BulkMediaQueueCard extends StatelessWidget {
+  const _BulkMediaQueueCard({
+    required this.items,
+    required this.onReorder,
+    required this.onMove,
+    required this.onRemove,
+    required this.onSortByFilename,
+    required this.onAddMore,
+    required this.onClearAll,
+  });
+
+  final List<BulkMediaItem> items;
+  final void Function(int oldIndex, int newIndex) onReorder;
+  final void Function(int fromIndex, int toIndex) onMove;
+  final void Function(int index) onRemove;
+  final VoidCallback onSortByFilename;
+  final VoidCallback onAddMore;
+  final VoidCallback onClearAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.collections_outlined, color: colorScheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Bulk Upload Queue (${items.length} files)',
+                        style: Theme.of(context).textTheme.titleSmall
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      Text(
+                        'Drag or use arrows to set the upload order.',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurface.withValues(alpha: 0.65),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: onSortByFilename,
+                  icon: const Icon(Icons.sort_by_alpha, size: 18),
+                  label: const Text('Sort by name'),
+                ),
+                IconButton(
+                  tooltip: 'Add more files',
+                  onPressed: onAddMore,
+                  icon: const Icon(Icons.add_photo_alternate_outlined),
+                ),
+                IconButton(
+                  tooltip: 'Clear all',
+                  onPressed: onClearAll,
+                  icon: const Icon(Icons.delete_sweep_outlined),
+                ),
+              ],
+            ),
+            const Divider(height: 16),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 340),
+              child: ReorderableListView.builder(
+                shrinkWrap: true,
+                buildDefaultDragHandles: false,
+                itemCount: items.length,
+                onReorder: onReorder,
+                itemBuilder: (context, index) {
+                  final item = items[index];
+                  final sizeLabel = item.fileSizeBytes != null
+                      ? AllowedMediaFormats.formatBytes(item.fileSizeBytes!)
+                      : '';
+                  return Container(
+                    key: ValueKey(item.id),
+                    margin: const EdgeInsets.symmetric(vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colorScheme.surfaceContainerHighest.withValues(
+                        alpha: 0.35,
+                      ),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Row(
+                      children: [
+                        ReorderableDragStartListener(
+                          index: index,
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: Icon(
+                              Icons.drag_handle,
+                              color: colorScheme.onSurface.withValues(
+                                alpha: 0.6,
+                              ),
+                            ),
+                          ),
+                        ),
+                        CircleAvatar(
+                          radius: 13,
+                          backgroundColor: colorScheme.primary,
+                          foregroundColor: colorScheme.onPrimary,
+                          child: Text(
+                            '${index + 1}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        MediaThumbnailCard(
+                          draft: UploadDraft(
+                            sourceType: MediaSourceType.localFile,
+                            fileName: item.fileName,
+                            filePath: item.filePath,
+                            fileBytes: item.fileBytes,
+                            thumbnailBytes: item.thumbnailBytes,
+                            fileSizeBytes: item.fileSizeBytes,
+                          ),
+                          width: 52,
+                          height: 52,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.fileName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(fontWeight: FontWeight.w600),
+                              ),
+                              if (sizeLabel.isNotEmpty)
+                                Text(
+                                  sizeLabel,
+                                  style: Theme.of(context).textTheme.labelSmall
+                                      ?.copyWith(
+                                        color: colorScheme.onSurface.withValues(
+                                          alpha: 0.65,
+                                        ),
+                                      ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Move up',
+                          onPressed: index > 0
+                              ? () => onMove(index, index - 1)
+                              : null,
+                          icon: const Icon(Icons.arrow_upward, size: 18),
+                        ),
+                        IconButton(
+                          tooltip: 'Move down',
+                          onPressed: index < items.length - 1
+                              ? () => onMove(index, index + 1)
+                              : null,
+                          icon: const Icon(Icons.arrow_downward, size: 18),
+                        ),
+                        IconButton(
+                          tooltip: 'Remove',
+                          onPressed: () => onRemove(index),
+                          icon: const Icon(Icons.close, size: 18),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

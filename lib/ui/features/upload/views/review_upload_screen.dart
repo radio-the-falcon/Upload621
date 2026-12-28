@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:upload621/domain/models/allowed_media_formats.dart';
+import 'package:upload621/domain/models/bulk_media_item.dart';
+import 'package:upload621/domain/models/e621_pool.dart';
 import 'package:upload621/domain/models/upload_draft.dart';
 import 'package:upload621/domain/models/upload_result.dart';
 import 'package:upload621/ui/core/widgets/confetti_overlay.dart';
@@ -40,14 +42,42 @@ class ReviewUploadScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _saveForLater(BuildContext context) async {
+    await viewModel.saveFailedAsDraft();
+    viewModel.resetFlow();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Saved to drafts (~/.upload621/drafts) to retry later.'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final draft = viewModel.draft;
     final result = viewModel.uploadResult;
     final isUploading = viewModel.isUploading;
+    final isApplyingPool = viewModel.isApplyingPool;
+    final completedPool = viewModel.completedPool;
     final colorScheme = Theme.of(context).colorScheme;
 
-    final isSuccess = result != null && !result.isDuplicate;
+    final isBulkComplete =
+        draft.isBulk &&
+        !isUploading &&
+        !isApplyingPool &&
+        draft.bulkItems.every((i) => i.isCompleted) &&
+        (draft.poolDraft.mode == PoolActionMode.none || completedPool != null);
+    final isSuccess = (result != null && !result.isDuplicate) || isBulkComplete;
+    final hasAnyBulkStarted =
+        draft.isBulk &&
+        draft.bulkItems.any(
+          (i) => i.uploadStatus != BulkItemUploadStatus.pending,
+        );
+    final failedCount = draft.bulkItems
+        .where((i) => i.uploadStatus == BulkItemUploadStatus.failed)
+        .length;
+    final completedCount = draft.bulkItems.where((i) => i.isCompleted).length;
 
     return ConfettiBurstOverlay(
       trigger: isSuccess,
@@ -69,8 +99,43 @@ class ReviewUploadScreen extends StatelessWidget {
                         color: colorScheme.errorContainer,
                         child: Padding(
                           padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Text(
+                                viewModel.errorMessage!,
+                                style: TextStyle(
+                                  color: colorScheme.onErrorContainer,
+                                ),
+                              ),
+                              if (!isUploading) ...[
+                                const SizedBox(height: 10),
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: OutlinedButton.icon(
+                                    onPressed: () => _saveForLater(context),
+                                    icon: const Icon(
+                                      Icons.save_outlined,
+                                      size: 18,
+                                    ),
+                                    label: const Text('Save for Later'),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (!draft.isBulk &&
+                        viewModel.poolErrorMessage != null) ...[
+                      const SizedBox(height: 16),
+                      Card(
+                        color: colorScheme.errorContainer,
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
                           child: Text(
-                            viewModel.errorMessage!,
+                            'Pool error: ${viewModel.poolErrorMessage!}',
                             style: TextStyle(
                               color: colorScheme.onErrorContainer,
                             ),
@@ -78,7 +143,7 @@ class ReviewUploadScreen extends StatelessWidget {
                         ),
                       ),
                     ],
-                    if (isUploading) ...[
+                    if (!draft.isBulk && (isUploading || isApplyingPool)) ...[
                       const SizedBox(height: 20),
                       Card(
                         child: Padding(
@@ -86,11 +151,15 @@ class ReviewUploadScreen extends StatelessWidget {
                           child: Column(
                             children: [
                               LinearProgressIndicator(
-                                value: viewModel.uploadProgress,
+                                value: isApplyingPool
+                                    ? null
+                                    : viewModel.uploadProgress,
                               ),
                               const SizedBox(height: 12),
                               Text(
-                                viewModel.uploadProgress != null
+                                isApplyingPool
+                                    ? 'Updating pool on e621...'
+                                    : viewModel.uploadProgress != null
                                     ? 'Uploading to e621 (${(viewModel.uploadProgress! * 100).round()}%)...'
                                     : 'Sending post data to remote...',
                               ),
@@ -113,12 +182,12 @@ class ReviewUploadScreen extends StatelessWidget {
                       ),
                     ),
                   ),
-                  child: result == null
+                  child: result == null && !isBulkComplete
                       ? Row(
                           children: [
                             Expanded(
                               child: OutlinedButton.icon(
-                                onPressed: isUploading
+                                onPressed: isUploading || isApplyingPool
                                     ? null
                                     : viewModel.previousStep,
                                 icon: const Icon(Icons.arrow_back),
@@ -131,23 +200,69 @@ class ReviewUploadScreen extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(width: 12),
-                            Expanded(
-                              flex: 2,
-                              child: FilledButton.icon(
-                                onPressed: isUploading
-                                    ? null
-                                    : viewModel.submitUpload,
-                                icon: const Icon(Icons.cloud_upload_outlined),
-                                label: Text(
-                                  isUploading ? 'Uploading...' : 'Upload',
-                                ),
-                                style: FilledButton.styleFrom(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 15,
+                            if (draft.isBulk &&
+                                hasAnyBulkStarted &&
+                                !isUploading &&
+                                failedCount > 0) ...[
+                              Expanded(
+                                flex: 2,
+                                child: FilledButton.icon(
+                                  onPressed: isApplyingPool
+                                      ? null
+                                      : viewModel.retryFailedBulkItems,
+                                  icon: const Icon(Icons.refresh),
+                                  label: Text('Retry Failed ($failedCount)'),
+                                  style: FilledButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 15,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
+                              if (completedCount > 0 &&
+                                  draft.poolDraft.mode != PoolActionMode.none &&
+                                  completedPool == null) ...[
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  flex: 2,
+                                  child: FilledButton.tonalIcon(
+                                    onPressed: isApplyingPool
+                                        ? null
+                                        : viewModel.applyPoolToSucceededPosts,
+                                    icon: const Icon(Icons.playlist_add),
+                                    label: Text(
+                                      'Pool Succeeded ($completedCount)',
+                                    ),
+                                    style: FilledButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 15,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ] else
+                              Expanded(
+                                flex: 2,
+                                child: FilledButton.icon(
+                                  onPressed: isUploading || isApplyingPool
+                                      ? null
+                                      : viewModel.submitUpload,
+                                  icon: const Icon(Icons.cloud_upload_outlined),
+                                  label: Text(
+                                    isUploading || isApplyingPool
+                                        ? 'Uploading...'
+                                        : draft.isBulk
+                                        ? 'Upload ${draft.bulkItems.length} Posts'
+                                        : 'Upload',
+                                  ),
+                                  style: FilledButton.styleFrom(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 15,
+                                    ),
+                                  ),
+                                ),
+                              ),
                           ],
                         )
                       : SizedBox(
@@ -165,6 +280,46 @@ class ReviewUploadScreen extends StatelessWidget {
               ),
             ],
           ),
+          if (draft.isBulk &&
+              (isUploading || isApplyingPool || hasAnyBulkStarted))
+            Positioned.fill(
+              child: ColoredBox(
+                color: Colors.black.withValues(alpha: 0.58),
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: 540,
+                        maxHeight: 580,
+                      ),
+                      child: _BulkUploadOverlayCard(
+                        items: draft.bulkItems,
+                        completedCount: completedCount,
+                        failedCount: failedCount,
+                        isUploading: isUploading,
+                        isApplyingPool: isApplyingPool,
+                        isBulkComplete: isBulkComplete,
+                        poolDraft: draft.poolDraft,
+                        completedPool: completedPool,
+                        poolErrorMessage: viewModel.poolErrorMessage,
+                        onOpenPost: (url) => _openInBrowser(context, url),
+                        onOpenPool: completedPool == null
+                            ? null
+                            : () => _openInBrowser(
+                                context,
+                                'https://e621.net/pools/${completedPool.id}',
+                              ),
+                        onRetryFailed: viewModel.retryFailedBulkItems,
+                        onPoolSucceeded: viewModel.applyPoolToSucceededPosts,
+                        onSaveForLater: () => _saveForLater(context),
+                        onUploadAnother: viewModel.resetFlow,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           if (result != null)
             Positioned.fill(
               child: ColoredBox(
@@ -176,8 +331,15 @@ class ReviewUploadScreen extends StatelessWidget {
                       constraints: const BoxConstraints(maxWidth: 460),
                       child: _ResultCard(
                         result: result,
+                        pool: completedPool,
                         onOpenBrowser: () =>
                             _openInBrowser(context, result.postUrl),
+                        onOpenPool: completedPool == null
+                            ? null
+                            : () => _openInBrowser(
+                                context,
+                                'https://e621.net/pools/${completedPool.id}',
+                              ),
                         onCopyLink: () => _copyLink(context, result.postUrl),
                         onUploadAnother: viewModel.resetFlow,
                       ),
@@ -202,11 +364,20 @@ class _SummaryCard extends StatelessWidget {
     final sizeSuffix = draft.fileSizeBytes != null
         ? ' (${AllowedMediaFormats.formatBytes(draft.fileSizeBytes!)})'
         : '';
-    final mediaLabel = switch (draft.sourceType) {
-      MediaSourceType.localFile =>
-        '${draft.fileName ?? 'Local file'}$sizeSuffix',
-      MediaSourceType.remoteUrl => draft.mediaUrl.trim(),
-      MediaSourceType.none => 'None',
+    final mediaLabel = draft.isBulk
+        ? '${draft.bulkItems.length} files in sequence'
+        : switch (draft.sourceType) {
+            MediaSourceType.localFile =>
+              '${draft.fileName ?? 'Local file'}$sizeSuffix',
+            MediaSourceType.remoteUrl => draft.mediaUrl.trim(),
+            MediaSourceType.none => 'None',
+          };
+    final poolLabel = switch (draft.poolDraft.mode) {
+      PoolActionMode.none => 'None',
+      PoolActionMode.create =>
+        'Create "${draft.poolDraft.name.trim()}" (${draft.poolDraft.category.label})',
+      PoolActionMode.existing =>
+        'Add to ${draft.poolDraft.existingPool?.displayName ?? 'Pool'} (#${draft.poolDraft.existingPool?.id ?? draft.poolDraft.existingPoolId})',
     };
 
     final characterTags = [
@@ -228,6 +399,8 @@ class _SummaryCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _DetailRow(label: 'Media', value: mediaLabel),
+            const Divider(height: 20),
+            _DetailRow(label: 'Pool', value: poolLabel),
             const Divider(height: 20),
             _DetailRow(label: 'Rating', value: draft.rating.label),
             const Divider(height: 20),
@@ -277,7 +450,13 @@ class _SummaryCard extends StatelessWidget {
               label: 'All Tags to Submit (${draft.allTags.length})',
               value: draft.allTags.join(' '),
             ),
-            if (draft.parentId.trim().isNotEmpty) ...[
+            if (draft.isBulk && draft.useFirstAsParent) ...[
+              const Divider(height: 20),
+              const _DetailRow(
+                label: 'Parent ID',
+                value: 'First image in batch (#1)',
+              ),
+            ] else if (draft.parentId.trim().isNotEmpty) ...[
               const Divider(height: 20),
               _DetailRow(label: 'Parent ID', value: draft.parentId.trim()),
             ],
@@ -322,13 +501,17 @@ class _DetailRow extends StatelessWidget {
 class _ResultCard extends StatelessWidget {
   const _ResultCard({
     required this.result,
+    this.pool,
     required this.onOpenBrowser,
+    this.onOpenPool,
     required this.onCopyLink,
     required this.onUploadAnother,
   });
 
   final UploadResult result;
+  final E621Pool? pool;
   final VoidCallback onOpenBrowser;
+  final VoidCallback? onOpenPool;
   final VoidCallback onCopyLink;
   final VoidCallback onUploadAnother;
 
@@ -445,6 +628,17 @@ class _ResultCard extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 14),
               ),
             ),
+            if (pool != null && onOpenPool != null) ...[
+              const SizedBox(height: 10),
+              FilledButton.tonalIcon(
+                onPressed: onOpenPool,
+                icon: const Icon(Icons.collections_bookmark_outlined),
+                label: Text('View Pool #${pool!.id}'),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             OutlinedButton.icon(
               onPressed: onUploadAnother,
@@ -453,6 +647,322 @@ class _ResultCard extends StatelessWidget {
               style: OutlinedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 14),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BulkUploadOverlayCard extends StatelessWidget {
+  const _BulkUploadOverlayCard({
+    required this.items,
+    required this.completedCount,
+    required this.failedCount,
+    required this.isUploading,
+    required this.isApplyingPool,
+    required this.isBulkComplete,
+    required this.poolDraft,
+    required this.completedPool,
+    required this.poolErrorMessage,
+    required this.onOpenPost,
+    required this.onOpenPool,
+    required this.onRetryFailed,
+    required this.onPoolSucceeded,
+    required this.onSaveForLater,
+    required this.onUploadAnother,
+  });
+
+  final List<BulkMediaItem> items;
+  final int completedCount;
+  final int failedCount;
+  final bool isUploading;
+  final bool isApplyingPool;
+  final bool isBulkComplete;
+  final PoolDraft poolDraft;
+  final E621Pool? completedPool;
+  final String? poolErrorMessage;
+  final void Function(String url) onOpenPost;
+  final VoidCallback? onOpenPool;
+  final VoidCallback onRetryFailed;
+  final VoidCallback onPoolSucceeded;
+  final VoidCallback onSaveForLater;
+  final VoidCallback onUploadAnother;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final title = isApplyingPool
+        ? 'Updating Pool...'
+        : isUploading
+        ? 'Uploading Batch...'
+        : isBulkComplete
+        ? 'Batch Upload Complete'
+        : 'Batch Upload Paused';
+
+    return Card(
+      elevation: 12,
+      child: Padding(
+        padding: const EdgeInsets.all(22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                if (isUploading || isApplyingPool)
+                  const SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: CircularProgressIndicator(strokeWidth: 2.5),
+                  )
+                else
+                  Icon(
+                    isBulkComplete ? Icons.check_circle : Icons.warning_amber,
+                    size: 26,
+                    color: isBulkComplete
+                        ? colorScheme.primary
+                        : colorScheme.error,
+                  ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: Theme.of(context).textTheme.titleLarge
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      Text(
+                        isApplyingPool
+                            ? 'Updating pool on e621...'
+                            : '$completedCount of ${items.length} posts uploaded (max 2/sec)',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurface.withValues(alpha: 0.72),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            LinearProgressIndicator(
+              value: isApplyingPool
+                  ? null
+                  : items.isEmpty
+                  ? 0
+                  : completedCount / items.length,
+            ),
+            const SizedBox(height: 14),
+            Flexible(
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.all(10),
+                  itemCount: items.length,
+                  separatorBuilder: (_, _) => const Divider(height: 10),
+                  itemBuilder: (context, i) {
+                    final item = items[i];
+                    return Row(
+                      children: [
+                        Text(
+                          '#${i + 1}',
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: colorScheme.primary,
+                              ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                item.fileName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                              if (item.errorMessage != null)
+                                Tooltip(
+                                  message: item.errorMessage!,
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 420,
+                                  ),
+                                  child: Text(
+                                    item.errorMessage!,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall
+                                        ?.copyWith(color: colorScheme.error),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        switch (item.uploadStatus) {
+                          BulkItemUploadStatus.pending => Icon(
+                            Icons.schedule,
+                            size: 18,
+                            color: colorScheme.onSurface.withValues(alpha: 0.5),
+                          ),
+                          BulkItemUploadStatus.uploading => const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          BulkItemUploadStatus.succeeded ||
+                          BulkItemUploadStatus.duplicate => TextButton.icon(
+                            onPressed: item.result == null
+                                ? null
+                                : () => onOpenPost(item.result!.postUrl),
+                            icon: Icon(
+                              Icons.check_circle,
+                              size: 16,
+                              color: colorScheme.primary,
+                            ),
+                            label: Text('#${item.result?.postId ?? ''}'),
+                          ),
+                          BulkItemUploadStatus.failed => Tooltip(
+                            message: item.errorMessage ?? 'Upload failed',
+                            constraints: const BoxConstraints(maxWidth: 420),
+                            child: Icon(
+                              Icons.error_outline,
+                              size: 18,
+                              color: colorScheme.error,
+                            ),
+                          ),
+                        },
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ),
+            if (poolErrorMessage != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Pool error: $poolErrorMessage',
+                style: TextStyle(color: colorScheme.error),
+              ),
+            ],
+            if (completedPool != null && onOpenPool != null) ...[
+              const SizedBox(height: 12),
+              _PoolSuccessCard(pool: completedPool!, onOpenPool: onOpenPool!),
+            ],
+            if (!isUploading && !isApplyingPool) ...[
+              const SizedBox(height: 16),
+              if (failedCount > 0)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: onRetryFailed,
+                            icon: const Icon(Icons.refresh),
+                            label: Text('Retry Failed ($failedCount)'),
+                            style: FilledButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                            ),
+                          ),
+                        ),
+                        if (completedCount > 0 &&
+                            poolDraft.mode != PoolActionMode.none &&
+                            completedPool == null) ...[
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: FilledButton.tonalIcon(
+                              onPressed: onPoolSucceeded,
+                              icon: const Icon(Icons.playlist_add),
+                              label: Text('Pool Succeeded ($completedCount)'),
+                              style: FilledButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: onSaveForLater,
+                      icon: const Icon(Icons.save_outlined),
+                      label: const Text('Save for Later'),
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                      ),
+                    ),
+                  ],
+                )
+              else
+                OutlinedButton.icon(
+                  onPressed: onUploadAnother,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Upload Another Post'),
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PoolSuccessCard extends StatelessWidget {
+  const _PoolSuccessCard({required this.pool, required this.onOpenPool});
+
+  final E621Pool pool;
+  final VoidCallback onOpenPool;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Card(
+      color: colorScheme.primaryContainer.withValues(alpha: 0.35),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            Icon(Icons.collections_bookmark, color: colorScheme.primary),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Pool Updated: ${pool.displayName} (#${pool.id})',
+                    style: Theme.of(context).textTheme.titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                  Text(
+                    '${pool.category.label} · ${pool.effectivePostCount} posts',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+            FilledButton.tonalIcon(
+              onPressed: onOpenPool,
+              icon: const Icon(Icons.open_in_browser, size: 18),
+              label: const Text('View Pool'),
             ),
           ],
         ),

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'package:upload621/domain/models/upload_draft.dart';
 import 'package:upload621/ui/core/widgets/media_preview_layout.dart';
+import 'package:upload621/ui/core/widgets/media_thumbnail_card.dart';
 import 'package:upload621/ui/core/widgets/space_separated_tag_list_box.dart';
 import 'package:upload621/ui/core/widgets/tag_progress_bar.dart';
 
@@ -11,6 +13,79 @@ class PostTagsScreen extends StatelessWidget {
   const PostTagsScreen({super.key, required this.viewModel});
 
   final UploadFlowViewModel viewModel;
+
+  Future<void> _showItemTagsDialog(BuildContext context, int index) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return ListenableBuilder(
+          listenable: viewModel,
+          builder: (context, _) {
+            final items = viewModel.draft.bulkItems;
+            if (index < 0 || index >= items.length) {
+              return const SizedBox.shrink();
+            }
+            final item = items[index];
+            return AlertDialog(
+              title: Text('#${index + 1} · ${item.fileName}'),
+              content: SizedBox(
+                width: 520,
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        height: 220,
+                        child: MediaThumbnailCard(
+                          draft: UploadDraft(
+                            sourceType: MediaSourceType.localFile,
+                            fileName: item.fileName,
+                            filePath: item.filePath,
+                            fileBytes: item.fileBytes,
+                            thumbnailBytes: item.thumbnailBytes,
+                            fileSizeBytes: item.fileSizeBytes,
+                          ),
+                          width: double.infinity,
+                          height: 220,
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Additional Item-Specific Tags (${item.additionalTags.length})',
+                        style: Theme.of(context).textTheme.titleSmall
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 6),
+                      SpaceSeparatedTagListBox(
+                        tags: item.additionalTags,
+                        onAddTag: (tag) => viewModel.addBulkItemTag(index, tag),
+                        onUpdateTag: (tagIdx, tag) =>
+                            viewModel.updateBulkItemTag(index, tagIdx, tag),
+                        onRemoveTag: (tagIdx) =>
+                            viewModel.removeBulkItemTag(index, tagIdx),
+                        onSearchTags: (query) => viewModel.searchTags(query),
+                        hintText: 'Add tags specific to this image...',
+                        entryIcon: Icons.tag,
+                        inputIcon: Icons.add,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                FilledButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('Done'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -28,38 +103,11 @@ class PostTagsScreen extends StatelessWidget {
           child: MediaPreviewLayout(
             draft: draft,
             title: 'Tags',
-            subtitle: 'Tag what is happening in the image. Press Space or Enter after each tag to add a new line.',
-            sideFooter: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Post Details',
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: colorScheme.primary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Rating: ${draft.rating.label}',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    if (draft.artistTags.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        'Artists: ${draft.artistTags.join(', ')}',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
+            subtitle: draft.isBulk
+                ? 'Tag what applies to all images, or click a thumbnail to add image-specific tags.'
+                : 'Tag what is happening in the image. Press Space or Enter after each tag to add a new line.',
+            showBulkAdditionalTagCount: true,
+            onBulkItemTap: (index) => _showItemTagsDialog(context, index),
             children: [
               Text(
                 'General Tags (${draft.generalTags.length})',

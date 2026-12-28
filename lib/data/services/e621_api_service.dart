@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 import 'package:upload621/domain/models/e621_credentials.dart';
+import 'package:upload621/domain/models/e621_pool.dart';
 import 'package:upload621/domain/models/tag_search_result.dart';
 
 import '../models/upload_request_dto.dart';
@@ -261,6 +262,229 @@ class E621ApiService {
       );
       throw E621ApiException('Network or request error: $error');
     }
+  }
+
+  Map<String, String> _authHeaders(E621Credentials? credentials) {
+    return <String, String>{
+      'User-Agent': userAgent,
+      'Accept': 'application/json',
+      if (credentials != null && credentials.isValid)
+        'Authorization':
+            'Basic ${base64Encode(utf8.encode('${credentials.username}:${credentials.apiKey}'))}',
+    };
+  }
+
+  /// Searches e621 pools via `GET /pools.json`.
+  Future<List<E621Pool>> searchPools(
+    String query, {
+    int limit = 15,
+    E621Credentials? credentials,
+  }) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return const [];
+
+    final uri = Uri.parse('$baseUrl/pools.json').replace(
+      queryParameters: <String, String>{
+        'search[name_matches]': '*$trimmed*',
+        'search[order]': 'updated_at',
+        'limit': limit.toString(),
+      },
+    );
+
+    try {
+      final response = await _client
+          .get(uri, headers: _authHeaders(credentials))
+          .timeout(_shortTimeout);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        await _logError(
+          message: 'Pool search failed with status ${response.statusCode}.',
+          statusCode: response.statusCode,
+          responseBody: response.body,
+        );
+        throw E621ApiException(
+          'Pool search failed with HTTP ${response.statusCode}.',
+          statusCode: response.statusCode,
+        );
+      }
+
+      final decoded = jsonDecode(response.body);
+      if (decoded is! List) return const [];
+
+      return [
+        for (final item in decoded)
+          if (item is Map<String, dynamic>) E621Pool.fromJson(item),
+      ];
+    } on E621ApiException {
+      rethrow;
+    } catch (error, stackTrace) {
+      await _logError(
+        message: 'Pool search error: $error',
+        stackTrace: stackTrace.toString(),
+      );
+      throw E621ApiException('Could not search pools: $error');
+    }
+  }
+
+  /// Fetches a single pool by [poolId] via `GET /pools/<poolId>.json`.
+  Future<E621Pool> getPool(int poolId, {E621Credentials? credentials}) async {
+    final uri = Uri.parse('$baseUrl/pools/$poolId.json');
+
+    try {
+      final response = await _client
+          .get(uri, headers: _authHeaders(credentials))
+          .timeout(_shortTimeout);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        await _logError(
+          message:
+              'Get pool #$poolId failed with status ${response.statusCode}.',
+          statusCode: response.statusCode,
+          responseBody: response.body,
+        );
+        throw E621ApiException(
+          response.statusCode == 404
+              ? 'Pool #$poolId was not found.'
+              : 'Failed to load pool #$poolId (HTTP ${response.statusCode}).',
+          statusCode: response.statusCode,
+        );
+      }
+
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) {
+        throw const E621ApiException('Received invalid pool JSON response.');
+      }
+      return E621Pool.fromJson(decoded);
+    } on E621ApiException {
+      rethrow;
+    } catch (error, stackTrace) {
+      await _logError(
+        message: 'Get pool #$poolId error: $error',
+        stackTrace: stackTrace.toString(),
+      );
+      throw E621ApiException('Could not load pool #$poolId: $error');
+    }
+  }
+
+  /// Creates a new pool via `POST /pools.json`.
+  Future<E621Pool> createPool({
+    required String name,
+    required String description,
+    required PoolCategory category,
+    required E621Credentials credentials,
+  }) async {
+    final uri = Uri.parse('$baseUrl/pools.json');
+    final bodyFields = <String, String>{
+      'pool[name]': name.trim(),
+      'pool[description]': description,
+      'pool[category]': category.apiValue,
+    };
+
+    try {
+      final response = await _client
+          .post(uri, headers: _authHeaders(credentials), body: bodyFields)
+          .timeout(_shortTimeout);
+      return await _parsePoolMutationResponse(
+        response,
+        failureAction: 'Create pool',
+      );
+    } on E621ApiException {
+      rethrow;
+    } catch (error, stackTrace) {
+      await _logError(
+        message: 'Create pool error: $error',
+        stackTrace: stackTrace.toString(),
+      );
+      throw E621ApiException('Could not create pool: $error');
+    }
+  }
+
+  /// Updates an existing pool via `PUT /pools/<poolId>.json`.
+  Future<E621Pool> updatePool({
+    required int poolId,
+    List<int>? postIds,
+    String? name,
+    String? description,
+    PoolCategory? category,
+    bool? isActive,
+    required E621Credentials credentials,
+  }) async {
+    final uri = Uri.parse('$baseUrl/pools/$poolId.json');
+    final bodyFields = <String, String>{
+      if (name != null) 'pool[name]': name.trim(),
+      if (description != null) 'pool[description]': description,
+      if (postIds != null) 'pool[post_ids]': postIds.join(' '),
+      if (isActive != null) 'pool[is_active]': isActive ? '1' : '0',
+      if (category != null) 'pool[category]': category.apiValue,
+    };
+
+    try {
+      final response = await _client
+          .put(uri, headers: _authHeaders(credentials), body: bodyFields)
+          .timeout(_shortTimeout);
+      return await _parsePoolMutationResponse(
+        response,
+        failureAction: 'Update pool #$poolId',
+        emptySuccessFallback: () => E621Pool(
+          id: poolId,
+          name: name?.trim() ?? 'Pool #$poolId',
+          description: description ?? '',
+          category: category ?? PoolCategory.series,
+          postIds: postIds ?? const [],
+          postCount: postIds?.length,
+        ),
+      );
+    } on E621ApiException {
+      rethrow;
+    } catch (error, stackTrace) {
+      await _logError(
+        message: 'Update pool #$poolId error: $error',
+        stackTrace: stackTrace.toString(),
+      );
+      throw E621ApiException('Could not update pool #$poolId: $error');
+    }
+  }
+
+  Future<E621Pool> _parsePoolMutationResponse(
+    http.Response response, {
+    required String failureAction,
+    E621Pool Function()? emptySuccessFallback,
+  }) async {
+    Map<String, dynamic>? jsonBody;
+    if (response.body.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          jsonBody = decoded;
+        }
+      } catch (_) {}
+    }
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      if (jsonBody != null) {
+        return E621Pool.fromJson(jsonBody);
+      }
+      if (emptySuccessFallback != null &&
+          (response.statusCode == 204 || response.body.trim().isEmpty)) {
+        return emptySuccessFallback();
+      }
+      const message = 'Received empty or non-JSON pool response.';
+      await _logError(
+        message: message,
+        statusCode: response.statusCode,
+        responseBody: response.body,
+      );
+      throw E621ApiException(message, statusCode: response.statusCode);
+    }
+
+    final reason =
+        jsonBody?['reason']?.toString() ??
+        jsonBody?['message']?.toString() ??
+        '$failureAction failed with status ${response.statusCode}.';
+    await _logError(
+      message: reason,
+      statusCode: response.statusCode,
+      responseBody: response.body,
+    );
+    throw E621ApiException(reason, statusCode: response.statusCode);
   }
 
   Future<void> _logError({

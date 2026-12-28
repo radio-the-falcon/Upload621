@@ -6,6 +6,7 @@ import '../../../core/widgets/step_progress_header.dart';
 import '../../auth/view_models/auth_view_model.dart';
 import '../view_models/upload_flow_view_model.dart';
 import 'characters_species_screen.dart';
+import 'pool_setup_screen.dart';
 import 'post_details_screen.dart';
 import 'post_tags_screen.dart';
 import 'review_upload_screen.dart';
@@ -29,11 +30,21 @@ class UploadFlowShell extends StatelessWidget {
       builder: (context, _) {
         return Scaffold(
           appBar: AppBar(
-            title: const AppBrandTitle(),
+            title: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: (viewModel.isUploading || viewModel.isApplyingPool)
+                  ? null
+                  : () => _handleHomeTap(context),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: AppBrandTitle(),
+              ),
+            ),
             actions: [
               if (viewModel.currentStep != UploadStep.selectMedia &&
                   viewModel.uploadResult == null &&
-                  !viewModel.isUploading)
+                  !viewModel.isUploading &&
+                  !viewModel.isApplyingPool)
                 TextButton.icon(
                   onPressed: () async {
                     await viewModel.saveCurrentAsDraft();
@@ -77,12 +88,22 @@ class UploadFlowShell extends StatelessWidget {
             child: ConstrainedBox(
               constraints: BoxConstraints(
                 maxWidth: viewModel.currentStep == UploadStep.selectMedia
-                    ? 640
+                    ? 720
                     : 960,
               ),
               child: Column(
                 children: [
-                  StepProgressHeader(currentStep: viewModel.currentStep.index),
+                  StepProgressHeader(
+                    currentStep: viewModel.currentStep.index,
+                    labels: const [
+                      'Media',
+                      'Post Info',
+                      'Characters',
+                      'Tags',
+                      'Pool',
+                      'Upload',
+                    ],
+                  ),
                   Expanded(
                     child: switch (viewModel.currentStep) {
                       UploadStep.selectMedia => SelectMediaScreen(
@@ -94,6 +115,9 @@ class UploadFlowShell extends StatelessWidget {
                       UploadStep.charactersAndSpecies =>
                         CharactersSpeciesScreen(viewModel: viewModel),
                       UploadStep.postTags => PostTagsScreen(
+                        viewModel: viewModel,
+                      ),
+                      UploadStep.poolSetup => PoolSetupScreen(
                         viewModel: viewModel,
                       ),
                       UploadStep.reviewAndUpload => ReviewUploadScreen(
@@ -108,6 +132,63 @@ class UploadFlowShell extends StatelessWidget {
         );
       },
     );
+  }
+
+  Future<void> _handleHomeTap(BuildContext context) async {
+    final isBulkComplete =
+        viewModel.draft.isBulk &&
+        viewModel.draft.bulkItems.every((i) => i.isCompleted);
+    final isUploadDone = viewModel.uploadResult != null || isBulkComplete;
+
+    if (isUploadDone) {
+      viewModel.resetFlow();
+      return;
+    }
+
+    final hasUnsavedChanges =
+        viewModel.currentStep != UploadStep.selectMedia ||
+        viewModel.draft.hasMedia;
+    if (!hasUnsavedChanges) {
+      return;
+    }
+
+    final action = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Return to Home?'),
+          content: const Text(
+            'Do you want to save a draft or discard your changes?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop('cancel'),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop('discard'),
+              child: const Text('Discard changes'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop('save'),
+              child: const Text('Save draft'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (!context.mounted) return;
+    if (action == 'discard') {
+      viewModel.resetFlow();
+    } else if (action == 'save') {
+      await viewModel.saveCurrentAsDraft();
+      viewModel.resetFlow();
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Draft saved to ~/.upload621/drafts.')),
+      );
+    }
   }
 
   Future<void> _showErrorLogsDialog(BuildContext context) async {

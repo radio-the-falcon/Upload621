@@ -94,7 +94,15 @@ void main() {
     await tester.tap(nextButtonFinder);
     await tester.pumpAndSettle();
 
-    // Step 5: Review & Upload
+    // Step 5: Pool (Optional)
+    expect(find.text('Pool (Optional)'), findsOneWidget);
+    expect(find.text('Create Pool'), findsOneWidget);
+    expect(find.text('Use Existing Pool'), findsOneWidget);
+    expect(find.text("Don't Use Pool"), findsOneWidget);
+    await tester.tap(nextButtonFinder);
+    await tester.pumpAndSettle();
+
+    // Step 6: Review & Upload
     expect(find.text('Ready to Upload'), findsOneWidget);
     expect(
       find.text(
@@ -569,4 +577,52 @@ void main() {
     expect(find.text('Upload Complete'), findsOneWidget);
     expect(draftsDir.listSync().whereType<File>().length, 0);
   });
+
+  testWidgets(
+    'tapping Upload621 logo prompts save or discard and returns home',
+    (WidgetTester tester) async {
+      final tempDir = Directory.systemTemp.createTempSync(
+        'upload621_home_test_',
+      );
+      addTearDown(() {
+        if (tempDir.existsSync()) {
+          tempDir.deleteSync(recursive: true);
+        }
+      });
+
+      final viewModel = UploadFlowViewModel(
+        uploadRepository: DummyUploadRepository(simulatedDelay: Duration.zero),
+        draftStorage: DraftStorage(homeDirectoryPath: tempDir.path),
+      );
+      final authViewModel = AuthViewModel(
+        storage: CredentialsStorage(homeDirectoryPath: tempDir.path),
+        initialCredentials: const E621Credentials(
+          username: 'tester',
+          apiKey: 'dummy_key',
+        ),
+      );
+
+      await tester.pumpWidget(
+        Upload621App(viewModel: viewModel, authViewModel: authViewModel),
+      );
+
+      viewModel.setMediaUrl('https://cdn.donmai.us/original/home_test.png');
+      viewModel.goToStep(UploadStep.postDetails);
+      await tester.pumpAndSettle();
+
+      // Tap Upload621 brand title -> prompts Save / Discard / Cancel
+      await tester.tap(find.text('Upload621'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Return to Home?'), findsOneWidget);
+      expect(find.text('Save draft'), findsOneWidget);
+      expect(find.text('Discard changes'), findsOneWidget);
+
+      await tester.tap(find.text('Discard changes'));
+      await tester.pumpAndSettle();
+
+      expect(viewModel.currentStep, UploadStep.selectMedia);
+      expect(viewModel.draft.hasMedia, isFalse);
+    },
+  );
 }

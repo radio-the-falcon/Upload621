@@ -32,7 +32,7 @@ class StepProgressHeader extends StatelessWidget {
               Expanded(
                 child: Container(
                   height: 2,
-                  margin: const EdgeInsets.symmetric(horizontal: 8),
+                  margin: const EdgeInsets.symmetric(horizontal: 4),
                   color: i < currentStep
                       ? colorScheme.primary
                       : Colors.white.withValues(alpha: 0.15),
@@ -73,20 +73,20 @@ class _StepBadge extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         CircleAvatar(
-          radius: 13,
+          radius: 11,
           backgroundColor: bgColor,
           child: isCompleted
-              ? Icon(Icons.check, size: 15, color: fgColor)
+              ? Icon(Icons.check, size: 13, color: fgColor)
               : Text(
                   '${index + 1}',
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: fgColor,
                   ),
                 ),
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 4),
         Text(
           label,
           style: Theme.of(context).textTheme.labelMedium?.copyWith(

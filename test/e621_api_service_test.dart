@@ -9,6 +9,7 @@ import 'package:upload621/data/models/upload_request_dto.dart';
 import 'package:upload621/data/services/credentials_storage.dart';
 import 'package:upload621/data/services/e621_api_service.dart';
 import 'package:upload621/domain/models/e621_credentials.dart';
+import 'package:upload621/domain/models/e621_pool.dart';
 import 'package:upload621/domain/models/post_rating.dart';
 import 'package:upload621/domain/models/upload_draft.dart';
 
@@ -254,5 +255,136 @@ void main() {
         expect(reportedSent, reportedTotal);
       },
     );
+
+    test(
+      'createPool posts pool[name], pool[description], pool[category]',
+      () async {
+        late http.Request captured;
+        final client = MockClient((request) async {
+          captured = request;
+          return http.Response(
+            jsonEncode({
+              'id': 77,
+              'name': 'My_Comic',
+              'description': 'Chapter 1',
+              'category': 'series',
+              'is_active': true,
+              'is_locked': false,
+              'post_ids': [],
+              'post_count': 0,
+            }),
+            201,
+          );
+        });
+
+        final service = E621ApiService(client: client);
+        final pool = await service.createPool(
+          name: 'My_Comic',
+          description: 'Chapter 1',
+          category: PoolCategory.series,
+          credentials: creds,
+        );
+
+        expect(captured.method, 'POST');
+        expect(captured.url.toString(), 'https://e621.net/pools.json');
+        expect(captured.bodyFields['pool[name]'], 'My_Comic');
+        expect(captured.bodyFields['pool[description]'], 'Chapter 1');
+        expect(captured.bodyFields['pool[category]'], 'series');
+        expect(pool.id, 77);
+        expect(pool.name, 'My_Comic');
+      },
+    );
+
+    test('updatePool puts space-delimited pool[post_ids]', () async {
+      late http.Request captured;
+      final client = MockClient((request) async {
+        captured = request;
+        return http.Response(
+          jsonEncode({
+            'id': 77,
+            'name': 'My_Comic',
+            'description': '',
+            'category': 'series',
+            'is_active': true,
+            'is_locked': false,
+            'post_ids': [101, 102, 103],
+            'post_count': 3,
+          }),
+          200,
+        );
+      });
+
+      final service = E621ApiService(client: client);
+      final pool = await service.updatePool(
+        poolId: 77,
+        postIds: const [101, 102, 103],
+        credentials: creds,
+      );
+
+      expect(captured.method, 'PUT');
+      expect(captured.url.toString(), 'https://e621.net/pools/77.json');
+      expect(captured.bodyFields['pool[post_ids]'], '101 102 103');
+      expect(pool.postIds, [101, 102, 103]);
+    });
+
+    test('updatePool handles HTTP 204 No Content with empty body', () async {
+      final client = MockClient((request) async {
+        return http.Response('', 204);
+      });
+
+      final service = E621ApiService(client: client);
+      final pool = await service.updatePool(
+        poolId: 77,
+        postIds: const [101, 102],
+        credentials: creds,
+      );
+
+      expect(pool.id, 77);
+      expect(pool.postIds, [101, 102]);
+      expect(pool.effectivePostCount, 2);
+    });
+
+    test('searchPools and getPool parse pool responses', () async {
+      final client = MockClient((request) async {
+        if (request.url.path == '/pools.json') {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 12,
+                'name': 'Test_Series',
+                'description': 'Desc',
+                'category': 'collection',
+                'post_ids': [1, 2],
+                'post_count': 2,
+              },
+            ]),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'id': 12,
+            'name': 'Test_Series',
+            'description': 'Desc',
+            'category': 'collection',
+            'post_ids': [1, 2],
+            'post_count': 2,
+          }),
+          200,
+        );
+      });
+
+      final service = E621ApiService(client: client);
+      final searchResults = await service.searchPools(
+        'Test',
+        credentials: creds,
+      );
+      expect(searchResults, hasLength(1));
+      expect(searchResults.first.id, 12);
+      expect(searchResults.first.category, PoolCategory.collection);
+
+      final single = await service.getPool(12, credentials: creds);
+      expect(single.postIds, [1, 2]);
+    });
   });
 }
