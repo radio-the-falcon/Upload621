@@ -73,7 +73,7 @@ jobs:
         if: matrix.platform == 'macos'
         run: |
           flutter build macos --release
-          ditto -c -k --sequesterRsrc --keepParent "build/macos/Build/Products/Release/upload621.app" "${{ matrix.archive }}"
+          ditto -c -k --sequesterRsrc --keepParent "build/macos/Build/Products/Release/Upload621.app" "${{ matrix.archive }}"
 
       - name: Build Linux
         if: matrix.platform == 'linux'
