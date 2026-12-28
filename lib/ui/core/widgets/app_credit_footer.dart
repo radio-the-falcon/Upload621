@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 /// Minimal, unobtrusive footer crediting the author with clickable links.
@@ -9,6 +10,21 @@ class AppCreditFooter extends StatelessWidget {
       'https://github.com/radio-the-falcon/Upload621';
   static const String _blueskyUrl =
       'https://bsky.app/profile/radiothefalcon.bsky.social';
+
+  static final Future<String?> _versionFuture = _loadVersion();
+
+  static Future<String?> _loadVersion() async {
+    try {
+      final pubspec = await rootBundle.loadString('pubspec.yaml');
+      final match = RegExp(
+        r'^version:\s*([^\s#]+)',
+        multiLine: true,
+      ).firstMatch(pubspec);
+      return match?.group(1);
+    } catch (_) {
+      return null;
+    }
+  }
 
   Future<void> _openUrl(String url) async {
     await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
@@ -23,28 +39,38 @@ class AppCreditFooter extends StatelessWidget {
     );
 
     return Center(
-      child: Wrap(
-        alignment: WrapAlignment.center,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 8,
-        runSpacing: 4,
-        children: [
-          Text('Upload621: Made by radio_the_falcon', style: mutedStyle),
-          Text('·', style: mutedStyle),
-          _FooterLink(
-            label: 'GitHub',
-            url: _githubUrl,
-            style: mutedStyle,
-            onTap: () => _openUrl(_githubUrl),
-          ),
-          Text('·', style: mutedStyle),
-          _FooterLink(
-            label: 'Bluesky',
-            url: _blueskyUrl,
-            style: mutedStyle,
-            onTap: () => _openUrl(_blueskyUrl),
-          ),
-        ],
+      child: FutureBuilder<String?>(
+        future: _versionFuture,
+        builder: (context, snapshot) {
+          final version = snapshot.data;
+          final title = version == null
+              ? 'Upload621: Made by radio_the_falcon'
+              : 'Upload621 v$version: Made by radio_the_falcon';
+
+          return Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              Text(title, style: mutedStyle),
+              Text('·', style: mutedStyle),
+              _FooterLink(
+                label: 'GitHub',
+                url: _githubUrl,
+                style: mutedStyle,
+                onTap: () => _openUrl(_githubUrl),
+              ),
+              Text('·', style: mutedStyle),
+              _FooterLink(
+                label: 'Bluesky',
+                url: _blueskyUrl,
+                style: mutedStyle,
+                onTap: () => _openUrl(_blueskyUrl),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
