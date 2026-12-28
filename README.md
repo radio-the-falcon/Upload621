@@ -6,6 +6,22 @@ Upload621 is a cross-platform desktop Flutter application (Windows, macOS, and L
 
 ---
 
+## Getting started
+
+Go to the [releases](https://github.com/radio-the-falcon/Upload621/releases) page and download the version for your computer. 
+
+Releases are available for Windows x64 (most of you), Windows on ARM (freaks like me), MacOS universal, Linux x64 and Linux on ARM.
+
+Extract the files from the zip, and then:
+
+- **On Windows**: Simply click the .exe file in the extracted folder to start the app (*installation not required*). Or you can copy the folder somewhere and make a shortcut to it like a real big-boy app.
+
+- **On MacOS**: You may need to right click the app and choose open because it is unsigned. On newer versions of MacOS, you may also need to go into settings to allow unsigned apps to run (System Settings → Privacy & Security, scroll down to the Security section, and click Open Anyway next to the message about `Upload621.app`.)
+
+- **On Linux**: If you're a furry and use Linux, you don't need me to tell you how (becuase I don't know lol).
+
+---
+
 ## How the App Works
 
 ### 1. Authentication & Local Storage (`~/.upload621`)
