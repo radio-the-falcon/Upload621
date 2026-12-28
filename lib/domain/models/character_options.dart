@@ -3,7 +3,10 @@ enum CharacterSex {
   male(label: 'Male', tag: 'male', comboSegment: 'male'),
   female(label: 'Female', tag: 'female', comboSegment: 'female'),
   andromorph(
-      label: 'Andromorph', tag: 'andromorph', comboSegment: 'andromorph'),
+    label: 'Andromorph',
+    tag: 'andromorph',
+    comboSegment: 'andromorph',
+  ),
   gynomorph(label: 'Gynomorph', tag: 'gynomorph', comboSegment: 'gynomorph'),
   hermaphrodite(
     label: 'Hermaphrodite',
@@ -30,10 +33,7 @@ enum CharacterSex {
 
 /// A pairing/combination of two selected [CharacterSex] values (e.g. Male/Female).
 class SexCombination {
-  const SexCombination({
-    required this.first,
-    required this.second,
-  });
+  const SexCombination({required this.first, required this.second});
 
   final CharacterSex first;
   final CharacterSex second;

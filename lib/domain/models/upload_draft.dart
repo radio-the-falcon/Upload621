@@ -5,11 +5,7 @@ import 'post_rating.dart';
 import 'upload_whitelist.dart';
 
 /// How the user supplied the media to upload.
-enum MediaSourceType {
-  none,
-  localFile,
-  remoteUrl,
-}
+enum MediaSourceType { none, localFile, remoteUrl }
 
 /// Immutable draft representing all data collected across the upload flow.
 class UploadDraft {
@@ -18,6 +14,7 @@ class UploadDraft {
     this.filePath,
     this.fileName,
     this.fileBytes,
+    this.thumbnailBytes,
     this.fileSizeBytes,
     this.mediaUrl = '',
     this.rating = PostRating.safe,
@@ -40,6 +37,7 @@ class UploadDraft {
   final String? filePath;
   final String? fileName;
   final Uint8List? fileBytes;
+  final Uint8List? thumbnailBytes;
   final int? fileSizeBytes;
   final String mediaUrl;
   final PostRating rating;
@@ -72,24 +70,22 @@ class UploadDraft {
 
   /// Tags counted toward the minimum tag requirement (excludes contentious tags).
   List<String> get countedTags => {
-        ...artistTags,
-        for (final sex in selectedSexes) sex.tag,
-        ...selectedSexCombinations,
-        for (final count in selectedCharacterCounts) count.tag,
-        ...characterNames,
-        for (final bodyType in selectedBodyTypes) bodyType.tag,
-        ...speciesTags,
-        ...generalTags,
-      }.toList(growable: false);
+    ...artistTags,
+    for (final sex in selectedSexes) sex.tag,
+    ...selectedSexCombinations,
+    for (final count in selectedCharacterCounts) count.tag,
+    ...characterNames,
+    for (final bodyType in selectedBodyTypes) bodyType.tag,
+    ...speciesTags,
+    ...generalTags,
+  }.toList(growable: false);
 
   /// Number of tags counted toward the progress bar and 10-tag minimum.
   int get countedTagCount => countedTags.length;
 
   /// Combined artist, character, species, general, and contentious tags.
-  List<String> get allTags => {
-        ...countedTags,
-        ...contentiousTags,
-      }.toList(growable: false);
+  List<String> get allTags =>
+      {...countedTags, ...contentiousTags}.toList(growable: false);
 
   /// Creates a copy of this draft with the given fields replaced.
   UploadDraft copyWith({
@@ -97,6 +93,7 @@ class UploadDraft {
     String? filePath,
     String? fileName,
     Uint8List? fileBytes,
+    Uint8List? thumbnailBytes,
     int? fileSizeBytes,
     String? mediaUrl,
     PostRating? rating,
@@ -120,6 +117,9 @@ class UploadDraft {
       filePath: clearFile ? null : (filePath ?? this.filePath),
       fileName: clearFile ? null : (fileName ?? this.fileName),
       fileBytes: clearFile ? null : (fileBytes ?? this.fileBytes),
+      thumbnailBytes: clearFile
+          ? null
+          : (thumbnailBytes ?? this.thumbnailBytes),
       fileSizeBytes: clearFile ? null : (fileSizeBytes ?? this.fileSizeBytes),
       mediaUrl: mediaUrl ?? this.mediaUrl,
       rating: rating ?? this.rating,

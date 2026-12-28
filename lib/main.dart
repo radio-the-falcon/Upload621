@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:fvp/fvp.dart' as fvp;
 
 import 'data/repositories/upload_repository.dart';
 import 'data/services/credentials_storage.dart';
+import 'data/services/draft_storage.dart';
+import 'data/services/e621_api_service.dart';
 import 'ui/core/theme/app_theme.dart';
 import 'ui/features/auth/view_models/auth_view_model.dart';
 import 'ui/features/auth/views/login_screen.dart';
@@ -9,20 +12,31 @@ import 'ui/features/upload/view_models/upload_flow_view_model.dart';
 import 'ui/features/upload/views/upload_flow_shell.dart';
 
 void main() {
-  final credentialsStorage = CredentialsStorage();
-  final authViewModel = AuthViewModel(storage: credentialsStorage)
-    ..loadCredentials();
+  WidgetsFlutterBinding.ensureInitialized();
+  fvp.registerWith();
 
-  final uploadRepository = DummyUploadRepository();
+  final credentialsStorage = CredentialsStorage();
+  final apiService = E621ApiService(credentialsStorage: credentialsStorage);
+  final authViewModel = AuthViewModel(
+    storage: credentialsStorage,
+    verifyCredentials: apiService.verifyCredentials,
+  )..loadCredentials();
+  final uploadRepository = RemoteUploadRepository(
+    apiService: apiService,
+    credentialsStorage: credentialsStorage,
+  );
   final uploadFlowViewModel = UploadFlowViewModel(
     uploadRepository: uploadRepository,
+    draftStorage: DraftStorage(),
+    tagSearcher: (query, {categories}) => apiService.searchTags(
+      query,
+      categories: categories,
+      credentials: authViewModel.credentials,
+    ),
   );
 
   runApp(
-    Upload621App(
-      viewModel: uploadFlowViewModel,
-      authViewModel: authViewModel,
-    ),
+    Upload621App(viewModel: uploadFlowViewModel, authViewModel: authViewModel),
   );
 }
 

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:upload621/domain/models/allowed_media_formats.dart';
 import 'package:upload621/domain/models/upload_draft.dart';
+import 'package:upload621/ui/core/widgets/video_first_frame_preview.dart';
 
 /// Compact or expanded preview of the selected media for reference while tagging.
 class MediaThumbnailCard extends StatelessWidget {
@@ -31,28 +32,25 @@ class MediaThumbnailCard extends StatelessWidget {
           MediaSourceType.localFile => _buildLocal(context, colorScheme),
           MediaSourceType.remoteUrl => _buildRemote(context, colorScheme),
           MediaSourceType.none => Center(
-              child: Icon(
-                Icons.image_not_supported_outlined,
-                color: colorScheme.onSurface.withValues(alpha: 0.4),
-              ),
+            child: Icon(
+              Icons.image_not_supported_outlined,
+              color: colorScheme.onSurface.withValues(alpha: 0.4),
             ),
+          ),
         },
       ),
     );
   }
 
   Widget _buildLocal(BuildContext context, ColorScheme colorScheme) {
-    if (draft.fileBytes != null) {
-      return Image.memory(
-        draft.fileBytes!,
-        fit: fit,
-      );
+    final previewBytes = draft.fileBytes ?? draft.thumbnailBytes;
+    if (previewBytes != null) {
+      return Image.memory(previewBytes, fit: fit);
     }
 
     final fileName = draft.fileName ?? 'File';
     final format = AllowedMediaFormats.matchFilenameOrUrl(fileName);
-
-    return Container(
+    final fallback = Container(
       padding: const EdgeInsets.all(10),
       alignment: Alignment.center,
       child: Column(
@@ -76,11 +74,35 @@ class MediaThumbnailCard extends StatelessWidget {
         ],
       ),
     );
+
+    if (format?.isVideo == true &&
+        draft.filePath != null &&
+        draft.filePath!.isNotEmpty) {
+      return VideoFirstFramePreview(
+        filePath: draft.filePath,
+        fit: fit,
+        fallback: fallback,
+      );
+    }
+
+    return fallback;
   }
 
   Widget _buildRemote(BuildContext context, ColorScheme colorScheme) {
+    final url = draft.mediaUrl.trim();
+    final format = AllowedMediaFormats.matchFilenameOrUrl(url);
+    if (format?.isVideo == true) {
+      return VideoFirstFramePreview(
+        mediaUrl: url,
+        fit: fit,
+        fallback: Center(
+          child: Icon(Icons.movie_outlined, color: colorScheme.primary),
+        ),
+      );
+    }
+
     return Image.network(
-      draft.mediaUrl.trim(),
+      url,
       fit: fit,
       loadingBuilder: (context, child, loadingProgress) {
         if (loadingProgress == null) return child;
@@ -93,10 +115,15 @@ class MediaThumbnailCard extends StatelessWidget {
         );
       },
       errorBuilder: (context, error, stackTrace) {
+        final format = AllowedMediaFormats.matchFilenameOrUrl(draft.mediaUrl);
         return Center(
           child: Icon(
-            Icons.broken_image_outlined,
-            color: colorScheme.secondary,
+            format?.isVideo == true
+                ? Icons.movie_outlined
+                : Icons.broken_image_outlined,
+            color: format?.isVideo == true
+                ? colorScheme.primary
+                : colorScheme.secondary,
           ),
         );
       },

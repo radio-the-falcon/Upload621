@@ -8,17 +8,23 @@ class AuthViewModel extends ChangeNotifier {
   AuthViewModel({
     required CredentialsStorage storage,
     E621Credentials? initialCredentials,
-  })  : _storage = storage,
-        _credentials = initialCredentials,
-        _isLoading = initialCredentials == null;
+    Future<void> Function(E621Credentials credentials)? verifyCredentials,
+  }) : _storage = storage,
+       _verifyCredentials = verifyCredentials,
+       _credentials = initialCredentials,
+       _isLoading = initialCredentials == null;
 
   final CredentialsStorage _storage;
+  final Future<void> Function(E621Credentials credentials)? _verifyCredentials;
 
   E621Credentials? _credentials;
   E621Credentials? get credentials => _credentials;
 
   bool _isLoading;
   bool get isLoading => _isLoading;
+
+  bool _isVerifying = false;
+  bool get isVerifying => _isVerifying;
 
   String? _errorMessage;
   String? get errorMessage => _errorMessage;
@@ -53,22 +59,30 @@ class AuthViewModel extends ChangeNotifier {
     }
 
     _errorMessage = null;
-    final creds = E621Credentials(
-      username: trimmedUser,
-      apiKey: trimmedKey,
-    );
+    final creds = E621Credentials(username: trimmedUser, apiKey: trimmedKey);
+
+    _isVerifying = true;
+    notifyListeners();
 
     try {
+      if (_verifyCredentials != null) {
+        await _verifyCredentials(creds);
+      }
       await _storage.save(creds);
       _credentials = creds;
-      notifyListeners();
       return true;
     } catch (error) {
-      _errorMessage = 'Failed to save credentials: $error';
-      notifyListeners();
+      _errorMessage = error.toString();
       return false;
+    } finally {
+      _isVerifying = false;
+      notifyListeners();
     }
   }
+
+  Future<List<UploadErrorLog>> loadErrorLogs() => _storage.loadErrorLogs();
+
+  Future<void> clearErrorLogs() => _storage.clearErrorLogs();
 
   Future<void> logout() async {
     await _storage.clear();

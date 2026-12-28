@@ -32,8 +32,10 @@ void main() {
 
       await storage.save(creds);
 
-      final expectedFile =
-          File('${tempDir.path}${Platform.pathSeparator}.upload621');
+      final expectedFile = File(
+        '${tempDir.path}${Platform.pathSeparator}.upload621'
+        '${Platform.pathSeparator}credentials.json',
+      );
       expect(expectedFile.existsSync(), isTrue);
 
       final loaded = await storage.load();
@@ -44,5 +46,33 @@ void main() {
       expect(expectedFile.existsSync(), isFalse);
       expect(await storage.load(), isNull);
     });
+
+    test(
+      'migrates legacy .upload621 file into .upload621/credentials.json',
+      () async {
+        final legacyFile = File(
+          '${tempDir.path}${Platform.pathSeparator}.upload621',
+        );
+        await legacyFile.writeAsString(
+          '{"username": "legacy_user", "api_key": "legacy_key"}',
+        );
+
+        final loaded = await storage.load();
+        expect(loaded?.username, 'legacy_user');
+        expect(loaded?.apiKey, 'legacy_key');
+        expect(
+          Directory('${tempDir.path}${Platform.pathSeparator}.upload621')
+              .existsSync(),
+          isTrue,
+        );
+        expect(
+          File(
+            '${tempDir.path}${Platform.pathSeparator}.upload621'
+            '${Platform.pathSeparator}credentials.json',
+          ).existsSync(),
+          isTrue,
+        );
+      },
+    );
   });
 }

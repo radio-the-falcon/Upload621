@@ -3,14 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:upload621/domain/models/character_options.dart';
 import 'package:upload621/ui/core/widgets/media_preview_layout.dart';
 import 'package:upload621/ui/core/widgets/space_separated_tag_list_box.dart';
+
 import '../view_models/upload_flow_view_model.dart';
 
 /// Step 3: Collects character traits, counts, names, body types, and species.
 class CharactersSpeciesScreen extends StatelessWidget {
-  const CharactersSpeciesScreen({
-    super.key,
-    required this.viewModel,
-  });
+  const CharactersSpeciesScreen({super.key, required this.viewModel});
 
   final UploadFlowViewModel viewModel;
 
@@ -26,22 +24,20 @@ class CharactersSpeciesScreen extends StatelessWidget {
           child: MediaPreviewLayout(
             draft: draft,
             title: 'Characters & Species',
-            subtitle:
-                'Select visible character traits and enter character names and species.',
+            subtitle: 'Select visible character traits and enter character names and species.',
             children: [
               Text(
                 'Characters',
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                style: Theme.of(context).textTheme.titleSmall
+                    ?.copyWith(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 4),
               Text(
                 'Select (and write in) all that apply. Character sex is based only on what is visible in the image. '
                 'Outside information or other images should not be used when deciding what tags are used.',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurface.withValues(alpha: 0.7),
-                    ),
+                  color: colorScheme.onSurface.withValues(alpha: 0.7),
+                ),
               ),
               const SizedBox(height: 10),
               Wrap(
@@ -66,11 +62,11 @@ class CharactersSpeciesScreen extends StatelessWidget {
                       children: [
                         Text(
                           'Combinations',
-                          style:
-                              Theme.of(context).textTheme.labelMedium?.copyWith(
-                                    color: colorScheme.primary,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(
+                                color: colorScheme.primary,
+                                fontWeight: FontWeight.w700,
+                              ),
                         ),
                         const SizedBox(height: 8),
                         Wrap(
@@ -111,6 +107,8 @@ class CharactersSpeciesScreen extends StatelessWidget {
                 onAddTag: viewModel.addCharacterName,
                 onUpdateTag: viewModel.updateCharacterName,
                 onRemoveTag: viewModel.removeCharacterName,
+                onSearchTags: (query) =>
+                    viewModel.searchTags(query, categories: const [4]),
                 hintText: 'Ex: character_name',
                 entryIcon: Icons.badge_outlined,
                 inputIcon: Icons.person_outline,
@@ -118,16 +116,15 @@ class CharactersSpeciesScreen extends StatelessWidget {
               const SizedBox(height: 24),
               Text(
                 'Body Types & Species',
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                style: Theme.of(context).textTheme.titleSmall
+                    ?.copyWith(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 4),
               Text(
                 'One listed body type per visible character, listed options are mutually exclusive.',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurface.withValues(alpha: 0.7),
-                    ),
+                  color: colorScheme.onSurface.withValues(alpha: 0.7),
+                ),
               ),
               const SizedBox(height: 10),
               Wrap(
@@ -148,6 +145,8 @@ class CharactersSpeciesScreen extends StatelessWidget {
                 onAddTag: viewModel.addSpeciesTag,
                 onUpdateTag: viewModel.updateSpeciesTag,
                 onRemoveTag: viewModel.removeSpeciesTag,
+                onSearchTags: (query) =>
+                    viewModel.searchTags(query, categories: const [5]),
                 hintText: 'Ex: bear dragon hyena rat newt etc.',
                 entryIcon: Icons.pets_outlined,
                 inputIcon: Icons.add,

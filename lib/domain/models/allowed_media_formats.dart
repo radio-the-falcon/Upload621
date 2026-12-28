@@ -32,16 +32,8 @@ class AllowedMediaFormats {
       extensions: ['jpg', 'jpeg'],
       maxSizeMiB: 100,
     ),
-    AllowedMediaFormat(
-      name: 'WebP',
-      extensions: ['webp'],
-      maxSizeMiB: 100,
-    ),
-    AllowedMediaFormat(
-      name: 'GIF',
-      extensions: ['gif'],
-      maxSizeMiB: 20,
-    ),
+    AllowedMediaFormat(name: 'WebP', extensions: ['webp'], maxSizeMiB: 100),
+    AllowedMediaFormat(name: 'GIF', extensions: ['gif'], maxSizeMiB: 20),
     AllowedMediaFormat(
       name: 'WebM',
       extensions: ['webm'],
@@ -64,8 +56,8 @@ class AllowedMediaFormats {
 
   /// All file extensions accepted by the file picker.
   static List<String> get allowedExtensions => [
-        for (final format in all) ...format.extensions,
-      ];
+    for (final format in all) ...format.extensions,
+  ];
 
   /// Looks up the format spec for a given filename or URL.
   static AllowedMediaFormat? matchFilenameOrUrl(String value) {
@@ -82,7 +74,13 @@ class AllowedMediaFormats {
 
   /// Extracts the lowercase file extension without a leading dot, ignoring query/fragment.
   static String? extractExtension(String value) {
-    final cleaned = value.split('?').first.split('#').first.trim().toLowerCase();
+    final cleaned = value
+        .split('?')
+        .first
+        .split('#')
+        .first
+        .trim()
+        .toLowerCase();
     final dotIndex = cleaned.lastIndexOf('.');
     if (dotIndex == -1 || dotIndex == cleaned.length - 1) return null;
     final slashIndex = cleaned.lastIndexOf('/');
@@ -92,10 +90,7 @@ class AllowedMediaFormats {
   }
 
   /// Validates a local file's extension and byte length, returning an error message or `null`.
-  static String? validateLocalFile({
-    required String fileName,
-    int? sizeBytes,
-  }) {
+  static String? validateLocalFile({required String fileName, int? sizeBytes}) {
     final ext = extractExtension(fileName);
     if (ext == 'apng') {
       return 'APNG files must use the .png extension instead of .apng (max 20 MiB).';

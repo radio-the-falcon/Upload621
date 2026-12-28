@@ -1,29 +1,289 @@
-import '../models/upload_request_dto.dart';
+import 'dart:async';
+import 'dart:convert';
 
-/// Backend service stub for communicating with the e621 API.
-///
-/// TODO(api): Implement real HTTP multipart/form-data requests with a
-/// descriptive `User-Agent` header and Basic Auth (`username:api_key`)
-/// against `https://e621.net/uploads.json`.
+import 'package:http/http.dart' as http;
+import 'package:upload621/domain/models/e621_credentials.dart';
+import 'package:upload621/domain/models/tag_search_result.dart';
+
+import '../models/upload_request_dto.dart';
+import 'credentials_storage.dart';
+
+/// Exception thrown when an e621 API request fails.
+class E621ApiException implements Exception {
+  const E621ApiException(this.message, {this.statusCode});
+
+  final String message;
+  final int? statusCode;
+
+  @override
+  String toString() =>
+      statusCode != null ? 'HTTP $statusCode: $message' : message;
+}
+
+/// Service for communicating with the e621 `/uploads.json` API.
 class E621ApiService {
   E621ApiService({
     this.baseUrl = 'https://e621.net',
     this.userAgent = defaultUserAgent,
-  });
+    http.Client? client,
+    CredentialsStorage? credentialsStorage,
+  }) : _client = client ?? http.Client(),
+       _credentialsStorage = credentialsStorage;
 
   static const String defaultUserAgent = 'Upload621 by radio_falcon';
+  static const Duration _shortTimeout = Duration(seconds: 20);
+  static const Duration _uploadTimeout = Duration(minutes: 5);
 
   final String baseUrl;
   final String userAgent;
+  final http.Client _client;
+  final CredentialsStorage? _credentialsStorage;
 
-  /// Sends an upload request to the remote e621 API.
-  ///
-  /// Currently unimplemented; swap in an HTTP client (e.g. `package:http`
-  /// or `dio`) when wiring up the real backend.
-  Future<UploadResponseDto> createUpload(UploadRequestDto request) {
-    throw UnimplementedError(
-      'E621ApiService.createUpload is not wired up yet. '
-      'Use DummyUploadRepository while tweaking the UI.',
+  /// Verifies [credentials] against e621 using an authenticated endpoint.
+  Future<void> verifyCredentials(E621Credentials credentials) async {
+    final uri = Uri.parse('$baseUrl/favorites.json')
+        .replace(queryParameters: const {'limit': '1'});
+    final basicToken = base64Encode(
+      utf8.encode('${credentials.username}:${credentials.apiKey}'),
+    );
+    final headers = <String, String>{
+      'Authorization': 'Basic $basicToken',
+      'User-Agent': userAgent,
+      'Accept': 'application/json',
+    };
+
+    try {
+      final response = await _client
+          .get(uri, headers: headers)
+          .timeout(_shortTimeout);
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        throw E621ApiException(
+          'Invalid username or API key (HTTP ${response.statusCode}).',
+          statusCode: response.statusCode,
+        );
+      }
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw E621ApiException(
+          'Verification failed with HTTP ${response.statusCode}.',
+          statusCode: response.statusCode,
+        );
+      }
+    } on E621ApiException {
+      rethrow;
+    } catch (error) {
+      throw E621ApiException('Could not verify credentials: $error');
+    }
+  }
+
+  /// Searches e621 tags via `GET /tags.json` matching [query] as a prefix.
+  Future<List<TagSearchResult>> searchTags(
+    String query, {
+    List<int>? categories,
+    int limit = 10,
+    E621Credentials? credentials,
+  }) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return const [];
+
+    final queryParams = <String, String>{
+      'search[name_matches]': '$trimmed*',
+      'search[order]': 'count',
+      'search[hide_empty]': 'true',
+      'limit': limit.toString(),
+      if (categories != null && categories.isNotEmpty)
+        'search[category]': categories.join(','),
+    };
+
+    final uri = Uri.parse('$baseUrl/tags.json')
+        .replace(queryParameters: queryParams);
+
+    final headers = <String, String>{
+      'User-Agent': userAgent,
+      'Accept': 'application/json',
+      if (credentials != null && credentials.isValid)
+        'Authorization':
+            'Basic ${base64Encode(utf8.encode('${credentials.username}:${credentials.apiKey}'))}',
+    };
+
+    try {
+      final response = await _client
+          .get(uri, headers: headers)
+          .timeout(_shortTimeout);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        await _logError(
+          message: 'Tag search failed with status ${response.statusCode}.',
+          statusCode: response.statusCode,
+          responseBody: response.body,
+        );
+        return const [];
+      }
+
+      final decoded = jsonDecode(response.body);
+      if (decoded is! List) return const [];
+
+      return [
+            for (final item in decoded)
+              if (item is Map<String, dynamic>) TagSearchResult.fromJson(item),
+          ]
+          .where(
+            (tag) =>
+                categories == null ||
+                categories.isEmpty ||
+                categories.contains(tag.category),
+          )
+          .toList(growable: false);
+    } catch (error, stackTrace) {
+      await _logError(
+        message: 'Tag search error: $error',
+        stackTrace: stackTrace.toString(),
+      );
+      return const [];
+    }
+  }
+
+  /// Sends a `POST /uploads.json` multipart request to e621.
+  Future<UploadResponseDto> createUpload(
+    UploadRequestDto request, {
+    required E621Credentials credentials,
+    void Function(int bytesSent, int totalBytes)? onProgress,
+  }) async {
+    final uri = Uri.parse('$baseUrl/uploads.json');
+    final multipart = http.MultipartRequest('POST', uri);
+
+    final basicToken = base64Encode(
+      utf8.encode('${credentials.username}:${credentials.apiKey}'),
+    );
+    multipart.headers.addAll(<String, String>{
+      'Authorization': 'Basic $basicToken',
+      'User-Agent': userAgent,
+      'Accept': 'application/json',
+    });
+
+    multipart.fields.addAll(request.toFormFields());
+
+    if (request.fileBytes != null) {
+      multipart.files.add(
+        http.MultipartFile.fromBytes(
+          'upload[file]',
+          request.fileBytes!,
+          filename: request.fileName ?? 'upload',
+        ),
+      );
+    } else if (request.filePath != null && request.filePath!.isNotEmpty) {
+      multipart.files.add(
+        await http.MultipartFile.fromPath(
+          'upload[file]',
+          request.filePath!,
+          filename: request.fileName,
+        ),
+      );
+    }
+
+    try {
+      final http.StreamedResponse streamed;
+      if (onProgress != null) {
+        final totalBytes = multipart.contentLength;
+        var bytesSent = 0;
+        final byteStream = multipart.finalize();
+        final streamedRequest = http.StreamedRequest('POST', uri)
+          ..contentLength = totalBytes
+          ..followRedirects = multipart.followRedirects
+          ..maxRedirects = multipart.maxRedirects
+          ..persistentConnection = multipart.persistentConnection;
+        streamedRequest.headers.addAll(multipart.headers);
+
+        byteStream.listen(
+          (chunk) {
+            bytesSent += chunk.length;
+            streamedRequest.sink.add(chunk);
+            onProgress(bytesSent, totalBytes);
+          },
+          onError: streamedRequest.sink.addError,
+          onDone: streamedRequest.sink.close,
+          cancelOnError: true,
+        );
+        streamed = await _client.send(streamedRequest).timeout(_uploadTimeout);
+      } else {
+        streamed = await _client.send(multipart).timeout(_uploadTimeout);
+      }
+      final response = await http.Response.fromStream(streamed)
+          .timeout(_uploadTimeout);
+      final body = response.body;
+
+      Map<String, dynamic>? jsonBody;
+      if (body.trim().isNotEmpty) {
+        try {
+          final decoded = jsonDecode(body);
+          if (decoded is Map<String, dynamic>) {
+            jsonBody = decoded;
+          }
+        } catch (_) {
+          // Non-JSON error body (e.g. HTML gateway error) handled below.
+        }
+      }
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        if (jsonBody != null) {
+          return UploadResponseDto.fromJson(jsonBody);
+        }
+        const message = 'Received empty or non-JSON success response.';
+        await _logError(
+          message: message,
+          statusCode: response.statusCode,
+          responseBody: body,
+        );
+        throw E621ApiException(message, statusCode: response.statusCode);
+      }
+
+      // HTTP 412 with reason == "duplicate" returns the existing post ID & location.
+      if (response.statusCode == 412 &&
+          jsonBody != null &&
+          jsonBody['reason'] == 'duplicate') {
+        return UploadResponseDto.fromJson(jsonBody);
+      }
+
+      final reason =
+          jsonBody?['reason']?.toString() ??
+          jsonBody?['message']?.toString() ??
+          'Upload failed with status ${response.statusCode}.';
+      await _logError(
+        message: reason,
+        statusCode: response.statusCode,
+        responseBody: body,
+      );
+      throw E621ApiException(reason, statusCode: response.statusCode);
+    } on E621ApiException {
+      rethrow;
+    } catch (error, stackTrace) {
+      await _logError(
+        message: error.toString(),
+        stackTrace: stackTrace.toString(),
+      );
+      throw E621ApiException('Network or request error: $error');
+    }
+  }
+
+  Future<void> _logError({
+    required String message,
+    int? statusCode,
+    String? responseBody,
+    String? stackTrace,
+  }) async {
+    final storage = _credentialsStorage;
+    if (storage == null) return;
+
+    final truncatedBody = responseBody != null && responseBody.length > 2000
+        ? '${responseBody.substring(0, 2000)}...(truncated)'
+        : responseBody;
+
+    await storage.appendErrorLog(
+      UploadErrorLog(
+        timestamp: DateTime.now().toUtc().toIso8601String(),
+        message: message,
+        statusCode: statusCode,
+        responseBody: truncatedBody,
+        stackTrace: stackTrace,
+      ),
     );
   }
 }

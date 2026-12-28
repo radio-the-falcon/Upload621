@@ -3,14 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:upload621/ui/core/widgets/media_preview_layout.dart';
 import 'package:upload621/ui/core/widgets/space_separated_tag_list_box.dart';
 import 'package:upload621/ui/core/widgets/tag_progress_bar.dart';
+
 import '../view_models/upload_flow_view_model.dart';
 
 /// Step 4: Collects general tags and optional contentious content tags.
 class PostTagsScreen extends StatelessWidget {
-  const PostTagsScreen({
-    super.key,
-    required this.viewModel,
-  });
+  const PostTagsScreen({super.key, required this.viewModel});
 
   final UploadFlowViewModel viewModel;
 
@@ -18,8 +16,10 @@ class PostTagsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final draft = viewModel.draft;
     final totalTags = draft.countedTagCount;
-    final earlierTagCount =
-        (totalTags - draft.generalTags.length).clamp(0, totalTags);
+    final earlierTagCount = (totalTags - draft.generalTags.length).clamp(
+      0,
+      totalTags,
+    );
     final colorScheme = Theme.of(context).colorScheme;
 
     return Column(
@@ -28,8 +28,7 @@ class PostTagsScreen extends StatelessWidget {
           child: MediaPreviewLayout(
             draft: draft,
             title: 'Tags',
-            subtitle:
-                'Tag what is happening in the image. Press Space or Enter after each tag to add a new line.',
+            subtitle: 'Tag what is happening in the image. Press Space or Enter after each tag to add a new line.',
             sideFooter: Card(
               child: Padding(
                 padding: const EdgeInsets.all(12),
@@ -39,9 +38,9 @@ class PostTagsScreen extends StatelessWidget {
                     Text(
                       'Post Details',
                       style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                            color: colorScheme.primary,
-                            fontWeight: FontWeight.w700,
-                          ),
+                        color: colorScheme.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     Text(
@@ -64,9 +63,8 @@ class PostTagsScreen extends StatelessWidget {
             children: [
               Text(
                 'General Tags (${draft.generalTags.length})',
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                style: Theme.of(context).textTheme.titleSmall
+                    ?.copyWith(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 6),
               SpaceSeparatedTagListBox(
@@ -74,6 +72,8 @@ class PostTagsScreen extends StatelessWidget {
                 onAddTag: viewModel.addGeneralTag,
                 onUpdateTag: viewModel.updateGeneralTag,
                 onRemoveTag: viewModel.removeGeneralTag,
+                onSearchTags: (query) =>
+                    viewModel.searchTags(query, categories: const [0]),
                 hintText: 'Type a tag and press Space to add...',
                 entryIcon: Icons.tag,
                 inputIcon: Icons.add,
@@ -95,9 +95,7 @@ class PostTagsScreen extends StatelessWidget {
                           const SizedBox(width: 8),
                           Text(
                             'Contentious Content (${draft.contentiousTags.length})',
-                            style: Theme.of(context)
-                                .textTheme
-                                .titleSmall
+                            style: Theme.of(context).textTheme.titleSmall
                                 ?.copyWith(fontWeight: FontWeight.w600),
                           ),
                         ],
@@ -108,9 +106,8 @@ class PostTagsScreen extends StatelessWidget {
                         'These allow users to find or blacklist content with ease. '
                         'Make sure that you are tagging these upon initial upload.',
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color:
-                                  colorScheme.onSurface.withValues(alpha: 0.72),
-                            ),
+                          color: colorScheme.onSurface.withValues(alpha: 0.72),
+                        ),
                       ),
                       const SizedBox(height: 10),
                       SpaceSeparatedTagListBox(
@@ -118,6 +115,8 @@ class PostTagsScreen extends StatelessWidget {
                         onAddTag: viewModel.addContentiousTag,
                         onUpdateTag: viewModel.updateContentiousTag,
                         onRemoveTag: viewModel.removeContentiousTag,
+                        onSearchTags: (query) =>
+                            viewModel.searchTags(query, categories: const [0]),
                         hintText: 'Type contentious tag and press Space...',
                         entryIcon: Icons.warning_amber_rounded,
                         inputIcon: Icons.add,

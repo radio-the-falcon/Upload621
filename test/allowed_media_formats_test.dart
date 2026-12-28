@@ -52,21 +52,24 @@ void main() {
       );
     });
 
-    test('enforces 20 MiB limit for GIF and 100 MiB limit for PNG/WebM/MP4', () {
-      expect(
-        AllowedMediaFormats.validateLocalFile(
-          fileName: 'large.gif',
-          sizeBytes: 21 * 1024 * 1024,
-        ),
-        contains('20 MiB'),
-      );
-      expect(
-        AllowedMediaFormats.validateLocalFile(
-          fileName: 'large.png',
-          sizeBytes: 101 * 1024 * 1024,
-        ),
-        contains('100 MiB'),
-      );
-    });
+    test(
+      'enforces 20 MiB limit for GIF and 100 MiB limit for PNG/WebM/MP4',
+      () {
+        expect(
+          AllowedMediaFormats.validateLocalFile(
+            fileName: 'large.gif',
+            sizeBytes: 21 * 1024 * 1024,
+          ),
+          contains('20 MiB'),
+        );
+        expect(
+          AllowedMediaFormats.validateLocalFile(
+            fileName: 'large.png',
+            sizeBytes: 101 * 1024 * 1024,
+          ),
+          contains('100 MiB'),
+        );
+      },
+    );
   });
 }

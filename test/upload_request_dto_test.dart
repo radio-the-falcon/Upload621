@@ -5,9 +5,7 @@ import 'package:upload621/domain/models/upload_draft.dart';
 
 void main() {
   group('UploadRequestDto', () {
-    test(
-        'always includes upload[source] (even blank) and upload[as_pending] = true',
-        () {
+    test('always includes upload[source] (even blank) and upload[as_pending] = true', () {
       const draft = UploadDraft(
         sourceType: MediaSourceType.remoteUrl,
         mediaUrl: 'https://d.furaffinity.net/art/wolf.png',

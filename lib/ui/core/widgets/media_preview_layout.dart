@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:upload621/domain/models/upload_draft.dart';
+
 import 'media_thumbnail_card.dart';
 
 /// Responsive layout that keeps a persistent media preview alongside scrollable
@@ -44,48 +45,39 @@ class MediaPreviewLayout extends StatelessWidget {
                         children: [
                           Text(
                             title,
-                            style: Theme.of(context)
-                                .textTheme
-                                .headlineSmall
+                            style: Theme.of(context).textTheme.headlineSmall
                                 ?.copyWith(fontWeight: FontWeight.w700),
                           ),
                           const SizedBox(height: 6),
                           Text(
                             subtitle,
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodyMedium
+                            style: Theme.of(context).textTheme.bodyMedium
                                 ?.copyWith(
-                                  color: colorScheme.onSurface
-                                      .withValues(alpha: 0.72),
+                                  color: colorScheme.onSurface.withValues(
+                                    alpha: 0.72,
+                                  ),
                                 ),
                           ),
                         ],
                       ),
                     ),
                     const SizedBox(width: 12),
-                    MediaThumbnailCard(
-                      draft: draft,
-                      width: 84,
-                      height: 84,
-                    ),
+                    MediaThumbnailCard(draft: draft, width: 84, height: 84),
                   ],
                 ),
                 const SizedBox(height: 16),
               ] else ...[
                 Text(
                   title,
-                  style: Theme.of(context)
-                      .textTheme
-                      .headlineSmall
+                  style: Theme.of(context).textTheme.headlineSmall
                       ?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   subtitle,
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSurface.withValues(alpha: 0.72),
-                      ),
+                    color: colorScheme.onSurface.withValues(alpha: 0.72),
+                  ),
                 ),
                 const SizedBox(height: 20),
               ],

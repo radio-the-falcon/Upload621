@@ -90,11 +90,11 @@ class _StepBadge extends StatelessWidget {
         Text(
           label,
           style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
-                color: isActive
-                    ? colorScheme.onSurface
-                    : colorScheme.onSurface.withValues(alpha: 0.65),
-              ),
+            fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+            color: isActive
+                ? colorScheme.onSurface
+                : colorScheme.onSurface.withValues(alpha: 0.65),
+          ),
         ),
       ],
     );

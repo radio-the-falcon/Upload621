@@ -1,3 +1,4 @@
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -5,14 +6,14 @@ import 'package:flutter/services.dart';
 import 'package:upload621/domain/models/allowed_media_formats.dart';
 import 'package:upload621/domain/models/upload_draft.dart';
 import 'package:upload621/domain/models/upload_whitelist.dart';
+import 'package:upload621/ui/core/widgets/app_credit_footer.dart';
+import 'package:upload621/ui/core/widgets/video_first_frame_preview.dart';
+
 import '../view_models/upload_flow_view_model.dart';
 
 /// Step 1: Allows the user to select a local image or paste a remote URL.
 class SelectMediaScreen extends StatefulWidget {
-  const SelectMediaScreen({
-    super.key,
-    required this.viewModel,
-  });
+  const SelectMediaScreen({super.key, required this.viewModel});
 
   final UploadFlowViewModel viewModel;
 
@@ -22,11 +23,14 @@ class SelectMediaScreen extends StatefulWidget {
 
 class _SelectMediaScreenState extends State<SelectMediaScreen> {
   late final TextEditingController _urlController;
+  bool _isDragging = false;
 
   @override
   void initState() {
     super.initState();
-    _urlController = TextEditingController(text: widget.viewModel.draft.mediaUrl);
+    _urlController = TextEditingController(
+      text: widget.viewModel.draft.mediaUrl,
+    );
   }
 
   @override
@@ -55,36 +59,69 @@ class _SelectMediaScreenState extends State<SelectMediaScreen> {
 
       if (file == null) return;
       final sizeBytes = await file.length();
-      final validationError = AllowedMediaFormats.validateLocalFile(
-        fileName: file.name,
-        sizeBytes: sizeBytes,
-      );
-      if (validationError != null) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(validationError)),
-        );
-        return;
-      }
-
       final format = AllowedMediaFormats.matchFilenameOrUrl(file.name);
-      final bytes =
-          (format != null && !format.isVideo) ? await file.readAsBytes() : null;
-      if (!mounted) return;
-
-      _urlController.clear();
-      widget.viewModel.setLocalFile(
+      final isVideo = format?.isVideo == true;
+      final bytes = !isVideo ? await file.readAsBytes() : null;
+      await _applyPickedFile(
         fileName: file.name,
         filePath: file.path,
+        sizeBytes: sizeBytes,
         bytes: bytes,
-        fileSizeBytes: sizeBytes,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Failed to pick file: $error')));
+    }
+  }
+
+  Future<void> _handleDroppedFiles(DropDoneDetails details) async {
+    if (details.files.isEmpty) return;
+    final dropped = details.files.first;
+    try {
+      final sizeBytes = await dropped.length();
+      final format = AllowedMediaFormats.matchFilenameOrUrl(dropped.name);
+      final isVideo = format?.isVideo == true;
+      final bytes = !isVideo ? await dropped.readAsBytes() : null;
+      await _applyPickedFile(
+        fileName: dropped.name,
+        filePath: dropped.path,
+        sizeBytes: sizeBytes,
+        bytes: bytes,
       );
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed to pick file: $error')),
+        SnackBar(content: Text('Failed to load dropped file: $error')),
       );
     }
+  }
+
+  Future<void> _applyPickedFile({
+    required String fileName,
+    required String? filePath,
+    required int? sizeBytes,
+    required Uint8List? bytes,
+  }) async {
+    final validationError = AllowedMediaFormats.validateLocalFile(
+      fileName: fileName,
+      sizeBytes: sizeBytes,
+    );
+    if (validationError != null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(validationError)));
+      return;
+    }
+
+    if (!mounted) return;
+    _urlController.clear();
+    widget.viewModel.setLocalFile(
+      fileName: fileName,
+      filePath: filePath,
+      bytes: bytes,
+      fileSizeBytes: sizeBytes,
+    );
   }
 
   Future<void> _pasteFromClipboard() async {
@@ -96,17 +133,113 @@ class _SelectMediaScreenState extends State<SelectMediaScreen> {
     widget.viewModel.setMediaUrl(text);
   }
 
+  Future<void> _showResumeDraftDialog() async {
+    var drafts = await widget.viewModel.loadSavedDrafts();
+    if (!mounted) return;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Saved Drafts'),
+              content: SizedBox(
+                width: 520,
+                height: 360,
+                child: drafts.isEmpty
+                    ? Center(
+                        child: Text(
+                          'No saved drafts yet.',
+                          style: Theme.of(context).textTheme.bodyMedium
+                              ?.copyWith(
+                                color: Theme.of(context).colorScheme.onSurface
+                                    .withValues(alpha: 0.7),
+                              ),
+                        ),
+                      )
+                    : ListView.separated(
+                        itemCount: drafts.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final item = drafts[index];
+                          final localTime = item.savedAt.toLocal();
+                          final dateLabel =
+                              '${localTime.year}-${localTime.month.toString().padLeft(2, '0')}-${localTime.day.toString().padLeft(2, '0')} '
+                              '${localTime.hour.toString().padLeft(2, '0')}:${localTime.minute.toString().padLeft(2, '0')}';
+                          final tagCount = item.draft.countedTagCount;
+                          final sourceCount = item.draft.sourceUrls.length;
+                          final subtitle =
+                              '${item.draft.rating.label} · $tagCount tags · '
+                              '${item.draft.noAvailableSource ? 'No source' : '$sourceCount sources'} · '
+                              'Saved $dateLabel';
+
+                          return ListTile(
+                            leading: Icon(
+                              item.draft.sourceType == MediaSourceType.localFile
+                                  ? Icons.insert_drive_file_outlined
+                                  : item.draft.sourceType ==
+                                        MediaSourceType.remoteUrl
+                                  ? Icons.link
+                                  : Icons.edit_note,
+                            ),
+                            title: Text(
+                              item.displayTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text(
+                              subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            trailing: IconButton(
+                              tooltip: 'Delete draft',
+                              icon: const Icon(Icons.delete_outline, size: 20),
+                              onPressed: () async {
+                                await widget.viewModel.deleteSavedDraft(
+                                  item.id,
+                                );
+                                drafts = await widget.viewModel
+                                    .loadSavedDrafts();
+                                setDialogState(() {});
+                              },
+                            ),
+                            onTap: () async {
+                              Navigator.of(dialogContext).pop();
+                              await widget.viewModel.resumeDraft(item);
+                            },
+                          );
+                        },
+                      ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('Close'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final draft = widget.viewModel.draft;
     final colorScheme = Theme.of(context).colorScheme;
     final urlText = _urlController.text.trim();
-    final urlError =
-        urlText.isEmpty ? null : UploadWhitelist.validateUrl(urlText);
-    final matchedRule =
-        urlText.isEmpty ? null : UploadWhitelist.matchUrl(urlText);
-    final suggestedUrl =
-        urlError == null ? null : UploadWhitelist.suggestWhitelistedUrl(urlText);
+    final urlError = urlText.isEmpty
+        ? null
+        : UploadWhitelist.validateUrl(urlText);
+    final matchedRule = urlText.isEmpty
+        ? null
+        : UploadWhitelist.matchUrl(urlText);
+    final suggestedUrl = urlError == null
+        ? null
+        : UploadWhitelist.suggestWhitelistedUrl(urlText);
 
     return Column(
       children: [
@@ -118,38 +251,70 @@ class _SelectMediaScreenState extends State<SelectMediaScreen> {
               children: [
                 Text(
                   'Select Media',
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                  style: Theme.of(context).textTheme.headlineSmall
+                      ?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   'Choose a file from your device or paste a direct media URL.',
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSurface.withValues(alpha: 0.72),
-                      ),
+                    color: colorScheme.onSurface.withValues(alpha: 0.72),
+                  ),
                 ),
                 const SizedBox(height: 20),
-                _MediaPreviewCard(
-                  draft: draft,
-                  onPickImage: _pickImage,
-                  onClear: () {
-                    _urlController.clear();
-                    widget.viewModel.clearMedia();
+                DropTarget(
+                  onDragEntered: (_) => setState(() => _isDragging = true),
+                  onDragExited: (_) => setState(() => _isDragging = false),
+                  onDragDone: (details) {
+                    setState(() => _isDragging = false);
+                    _handleDroppedFiles(details);
                   },
+                  child: Container(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      border: _isDragging
+                          ? Border.all(color: colorScheme.primary, width: 2)
+                          : null,
+                    ),
+                    child: _MediaPreviewCard(
+                      draft: draft,
+                      onPickImage: _pickImage,
+                      onClear: () {
+                        _urlController.clear();
+                        widget.viewModel.clearMedia();
+                      },
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 16),
-                FilledButton.tonalIcon(
-                  onPressed: _pickImage,
-                  icon: const Icon(Icons.photo_library_outlined),
-                  label: Text(
-                    draft.sourceType == MediaSourceType.localFile
-                        ? 'Change File'
-                        : 'Select File from Device',
-                  ),
-                  style: FilledButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.tonalIcon(
+                        onPressed: _pickImage,
+                        icon: const Icon(Icons.photo_library_outlined),
+                        label: Text(
+                          draft.sourceType == MediaSourceType.localFile
+                              ? 'Change File'
+                              : 'Select File from Device',
+                        ),
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: _showResumeDraftDialog,
+                        icon: const Icon(Icons.history),
+                        label: const Text('Resume draft post'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 20),
                 Row(
@@ -160,10 +325,9 @@ class _SelectMediaScreenState extends State<SelectMediaScreen> {
                       child: Text(
                         'OR PASTE URL',
                         style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                              letterSpacing: 1.1,
-                              color:
-                                  colorScheme.onSurface.withValues(alpha: 0.6),
-                            ),
+                          letterSpacing: 1.1,
+                          color: colorScheme.onSurface.withValues(alpha: 0.6),
+                        ),
                       ),
                     ),
                     const Expanded(child: Divider()),
@@ -213,9 +377,7 @@ class _SelectMediaScreenState extends State<SelectMediaScreen> {
                         children: [
                           Text(
                             'Whitelisted original URL available:',
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelMedium
+                            style: Theme.of(context).textTheme.labelMedium
                                 ?.copyWith(
                                   color: colorScheme.primary,
                                   fontWeight: FontWeight.w700,
@@ -249,6 +411,8 @@ class _SelectMediaScreenState extends State<SelectMediaScreen> {
                 const _AllowedFormatsCard(),
                 const SizedBox(height: 10),
                 const _WhitelistedDomainsCard(),
+                const SizedBox(height: 16),
+                const AppCreditFooter(),
               ],
             ),
           ),
@@ -286,8 +450,14 @@ class _MediaPreviewCard extends StatelessWidget {
         child: SizedBox(
           height: 220,
           child: switch (draft.sourceType) {
-            MediaSourceType.localFile => _buildLocalPreview(context, colorScheme),
-            MediaSourceType.remoteUrl => _buildRemotePreview(context, colorScheme),
+            MediaSourceType.localFile => _buildLocalPreview(
+              context,
+              colorScheme,
+            ),
+            MediaSourceType.remoteUrl => _buildRemotePreview(
+              context,
+              colorScheme,
+            ),
             MediaSourceType.none => _buildEmptyState(context, colorScheme),
           },
         ),
@@ -310,17 +480,16 @@ class _MediaPreviewCard extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               'No image selected yet',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 4),
             Text(
-              'Tap here to browse files or paste a URL below',
+              'Drag and drop a file here, click to select, or paste a URL below',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurface.withValues(alpha: 0.65),
-                  ),
+                color: colorScheme.onSurface.withValues(alpha: 0.65),
+              ),
             ),
           ],
         ),
@@ -331,6 +500,7 @@ class _MediaPreviewCard extends StatelessWidget {
   Widget _buildLocalPreview(BuildContext context, ColorScheme colorScheme) {
     final fileName = draft.fileName ?? 'Selected file';
     final format = AllowedMediaFormats.matchFilenameOrUrl(fileName);
+    final previewBytes = draft.fileBytes ?? draft.thumbnailBytes;
     final sizeText = draft.fileSizeBytes != null
         ? ' (${AllowedMediaFormats.formatBytes(draft.fileSizeBytes!)})'
         : '';
@@ -338,10 +508,32 @@ class _MediaPreviewCard extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (draft.fileBytes != null)
-          Image.memory(
-            draft.fileBytes!,
+        if (previewBytes != null)
+          Image.memory(previewBytes, fit: BoxFit.contain)
+        else if (format?.isVideo == true &&
+            draft.filePath != null &&
+            draft.filePath!.isNotEmpty)
+          VideoFirstFramePreview(
+            filePath: draft.filePath,
             fit: BoxFit.contain,
+            allowPlaybackControls: true,
+            fallback: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.movie_outlined,
+                    size: 48,
+                    color: colorScheme.primary,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '${format!.name} file ready',
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                ],
+              ),
+            ),
           )
         else
           Center(
@@ -394,49 +586,80 @@ class _MediaPreviewCard extends StatelessWidget {
   }
 
   Widget _buildRemotePreview(BuildContext context, ColorScheme colorScheme) {
+    final url = draft.mediaUrl.trim();
+    final isVideo =
+        AllowedMediaFormats.matchFilenameOrUrl(url)?.isVideo == true;
+
     return Stack(
       fit: StackFit.expand,
       children: [
-        Image.network(
-          draft.mediaUrl.trim(),
-          fit: BoxFit.contain,
-          loadingBuilder: (context, child, loadingProgress) {
-            if (loadingProgress == null) return child;
-            return const Center(child: CircularProgressIndicator());
-          },
-          errorBuilder: (context, error, stackTrace) {
-            return Center(
+        if (isVideo)
+          VideoFirstFramePreview(
+            mediaUrl: url,
+            fit: BoxFit.contain,
+            allowPlaybackControls: true,
+            fallback: Center(
               child: Padding(
                 padding: const EdgeInsets.all(20),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      Icons.broken_image_outlined,
+                      Icons.movie_outlined,
                       size: 40,
-                      color: colorScheme.secondary,
+                      color: colorScheme.primary,
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'URL ready (preview unavailable)',
+                      'Video URL ready (preview unavailable)',
                       style: Theme.of(context).textTheme.labelLarge,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      draft.mediaUrl.trim(),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: colorScheme.onSurface.withValues(alpha: 0.65),
-                          ),
                     ),
                   ],
                 ),
               ),
-            );
-          },
-        ),
+            ),
+          )
+        else
+          Image.network(
+            url,
+            fit: BoxFit.contain,
+            loadingBuilder: (context, child, loadingProgress) {
+              if (loadingProgress == null) return child;
+              return const Center(child: CircularProgressIndicator());
+            },
+            errorBuilder: (context, error, stackTrace) {
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.broken_image_outlined,
+                        size: 40,
+                        color: colorScheme.secondary,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'URL ready (preview unavailable)',
+                        style: Theme.of(context).textTheme.labelLarge,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        draft.mediaUrl.trim(),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurface.withValues(alpha: 0.65),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
         Positioned(
           top: 8,
           right: 8,
@@ -502,9 +725,8 @@ class _AllowedFormatsCard extends StatelessWidget {
         title: const Text('Allowed Formats & Limits'),
         subtitle: Text(
           'PNG, JPEG, WebP, WebM, MP4 (100 MiB) · GIF, APNG (.png) (20 MiB)',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSurface.withValues(alpha: 0.7),
-              ),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: colorScheme.onSurface.withValues(alpha: 0.7)),
         ),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         children: [
@@ -518,9 +740,9 @@ class _AllowedFormatsCard extends StatelessWidget {
                   child: Text(
                     format.name,
                     style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          color: colorScheme.primary,
-                          fontWeight: FontWeight.w700,
-                        ),
+                      color: colorScheme.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
                 Expanded(
@@ -530,19 +752,19 @@ class _AllowedFormatsCard extends StatelessWidget {
                       Text(
                         'Max ${format.maxSizeMiB} MiB · '
                         '${format.extensions.map((e) => '.$e').join(', ')}',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(fontWeight: FontWeight.w600),
                       ),
                       if (format.notes != null) ...[
                         const SizedBox(height: 2),
                         Text(
                           format.notes!,
-                          style:
-                              Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    color: colorScheme.onSurface
-                                        .withValues(alpha: 0.72),
-                                  ),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: colorScheme.onSurface.withValues(
+                                  alpha: 0.72,
+                                ),
+                              ),
                         ),
                       ],
                     ],
@@ -572,9 +794,8 @@ class _WhitelistedDomainsCard extends StatelessWidget {
         title: const Text('Whitelisted URL Sources'),
         subtitle: Text(
           '${UploadWhitelist.rules.length} allowed domain/path rules for direct URL uploads',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSurface.withValues(alpha: 0.7),
-              ),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: colorScheme.onSurface.withValues(alpha: 0.7)),
         ),
         childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         children: [
@@ -588,9 +809,9 @@ class _WhitelistedDomainsCard extends StatelessWidget {
                   child: Text(
                     rule.name,
                     style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                          color: colorScheme.primary,
-                          fontWeight: FontWeight.w700,
-                        ),
+                      color: colorScheme.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -598,8 +819,8 @@ class _WhitelistedDomainsCard extends StatelessWidget {
                   child: Text(
                     rule.urlStub,
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurface.withValues(alpha: 0.85),
-                        ),
+                      color: colorScheme.onSurface.withValues(alpha: 0.85),
+                    ),
                   ),
                 ),
               ],

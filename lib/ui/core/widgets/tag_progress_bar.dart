@@ -62,17 +62,15 @@ class TagProgressBar extends StatelessWidget {
               children: [
                 Text(
                   '$tagCount / $minimumRequired min tags',
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: color,
-                      ),
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w700, color: color),
                 ),
                 if (detailsTagCount > 0)
                   Text(
                     'Includes $detailsTagCount from Details',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: colorScheme.onSurface.withValues(alpha: 0.65),
-                        ),
+                      color: colorScheme.onSurface.withValues(alpha: 0.65),
+                    ),
                   ),
               ],
             ),
@@ -90,8 +88,8 @@ class TagProgressBar extends StatelessWidget {
             Text(
               _statusText(),
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: colorScheme.onSurface.withValues(alpha: 0.78),
-                  ),
+                color: colorScheme.onSurface.withValues(alpha: 0.78),
+              ),
             ),
           ],
         ),

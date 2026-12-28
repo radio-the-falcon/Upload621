@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:upload621/ui/core/widgets/app_brand_title.dart';
+import 'package:upload621/ui/core/widgets/app_credit_footer.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -6,10 +8,7 @@ import '../view_models/auth_view_model.dart';
 
 /// Prompts the user to create and paste an e621 API key when none is saved.
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({
-    super.key,
-    required this.viewModel,
-  });
+  const LoginScreen({super.key, required this.viewModel});
 
   final AuthViewModel viewModel;
 
@@ -74,9 +73,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final error = widget.viewModel.errorMessage;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Upload621'),
-      ),
+      appBar: AppBar(title: const AppBrandTitle()),
       body: Center(
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
@@ -87,16 +84,15 @@ class _LoginScreenState extends State<LoginScreen> {
               children: [
                 Text(
                   'Sign in with e621 API Key',
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                  style: Theme.of(context).textTheme.headlineSmall
+                      ?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   'Your credentials are saved locally in ~/.upload621.',
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSurface.withValues(alpha: 0.72),
-                      ),
+                    color: colorScheme.onSurface.withValues(alpha: 0.72),
+                  ),
                 ),
                 const SizedBox(height: 20),
                 Card(
@@ -107,11 +103,11 @@ class _LoginScreenState extends State<LoginScreen> {
                       children: [
                         Text(
                           'How to get your API key',
-                          style:
-                              Theme.of(context).textTheme.titleSmall?.copyWith(
-                                    color: colorScheme.primary,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                          style: Theme.of(context).textTheme.titleSmall
+                              ?.copyWith(
+                                color: colorScheme.primary,
+                                fontWeight: FontWeight.w700,
+                              ),
                         ),
                         const SizedBox(height: 12),
                         _InstructionStep(
@@ -123,8 +119,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         const SizedBox(height: 10),
                         _InstructionStep(
                           number: 2,
-                          text:
-                              'Go to e621.net/api_keys and create a new API key.',
+                          text: 'Go to e621.net/api_keys and create a new API key.',
                           linkLabel: 'Open e621.net/api_keys',
                           onOpenLink: () =>
                               _openUrl('https://e621.net/api_keys'),
@@ -132,8 +127,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         const SizedBox(height: 10),
                         const _InstructionStep(
                           number: 3,
-                          text:
-                              'Paste your username and API key below to continue.',
+                          text: 'Paste your username and API key below to continue.',
                         ),
                       ],
                     ),
@@ -163,8 +157,9 @@ class _LoginScreenState extends State<LoginScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         IconButton(
-                          tooltip:
-                              _obscureApiKey ? 'Show API key' : 'Hide API key',
+                          tooltip: _obscureApiKey
+                              ? 'Show API key'
+                              : 'Hide API key',
                           onPressed: () =>
                               setState(() => _obscureApiKey = !_obscureApiKey),
                           icon: Icon(
@@ -188,9 +183,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 12),
                   Text(
                     error,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: colorScheme.error,
-                        ),
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: colorScheme.error),
                   ),
                 ],
                 const SizedBox(height: 20),
@@ -202,6 +196,8 @@ class _LoginScreenState extends State<LoginScreen> {
                     padding: const EdgeInsets.symmetric(vertical: 15),
                   ),
                 ),
+                const SizedBox(height: 24),
+                const AppCreditFooter(),
               ],
             ),
           ),
@@ -248,10 +244,7 @@ class _InstructionStep extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                text,
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
+              Text(text, style: Theme.of(context).textTheme.bodyMedium),
               if (linkLabel != null && onOpenLink != null)
                 TextButton.icon(
                   onPressed: onOpenLink,

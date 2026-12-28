@@ -34,8 +34,9 @@ class UploadRequestDto {
       filePath: isLocal ? draft.filePath : null,
       fileName: isLocal ? draft.fileName : null,
       fileBytes: isLocal ? draft.fileBytes : null,
-      description:
-          draft.description.trim().isEmpty ? null : draft.description.trim(),
+      description: draft.description.trim().isEmpty
+          ? null
+          : draft.description.trim(),
       parentId: int.tryParse(draft.parentId.trim()),
     );
   }

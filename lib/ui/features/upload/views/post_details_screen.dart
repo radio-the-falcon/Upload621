@@ -3,14 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:upload621/domain/models/post_rating.dart';
 import 'package:upload621/ui/core/widgets/media_preview_layout.dart';
 import 'package:upload621/ui/core/widgets/space_separated_tag_list_box.dart';
+
 import '../view_models/upload_flow_view_model.dart';
 
 /// Step 2: Collects post-level metadata (rating, source, artists, parent ID, notes).
 class PostDetailsScreen extends StatefulWidget {
-  const PostDetailsScreen({
-    super.key,
-    required this.viewModel,
-  });
+  const PostDetailsScreen({super.key, required this.viewModel});
 
   final UploadFlowViewModel viewModel;
 
@@ -53,12 +51,27 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
             children: [
               Text(
                 'Rating',
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                style: Theme.of(context).textTheme.titleSmall
+                    ?.copyWith(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 8),
               SegmentedButton<PostRating>(
+                style: ButtonStyle(
+                  backgroundColor: WidgetStateProperty.resolveWith((states) {
+                    if (!states.contains(WidgetState.selected)) return null;
+                    return switch (draft.rating) {
+                      PostRating.safe => Colors.green.shade700,
+                      PostRating.questionable => Colors.amber.shade700,
+                      PostRating.explicit => Colors.red.shade700,
+                    };
+                  }),
+                  foregroundColor: WidgetStateProperty.resolveWith((states) {
+                    if (!states.contains(WidgetState.selected)) return null;
+                    return draft.rating == PostRating.questionable
+                        ? Colors.black
+                        : Colors.white;
+                  }),
+                ),
                 segments: [
                   for (final rating in PostRating.values)
                     ButtonSegment<PostRating>(
@@ -74,9 +87,8 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
               const SizedBox(height: 20),
               Text(
                 'Source',
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                style: Theme.of(context).textTheme.titleSmall
+                    ?.copyWith(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 4),
               Text(
@@ -84,8 +96,8 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
                 'and a link to the submission page where this image was obtained. '
                 'No available source should ONLY be used if the content has never been posted online anywhere else.',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurface.withValues(alpha: 0.72),
-                    ),
+                  color: colorScheme.onSurface.withValues(alpha: 0.72),
+                ),
               ),
               const SizedBox(height: 10),
               SpaceSeparatedTagListBox(
@@ -100,13 +112,23 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
                 maxEntries: UploadFlowViewModel.maxSourceUrls,
                 enabled: !draft.noAvailableSource,
               ),
+              if (!draft.noAvailableSource &&
+                  !widget.viewModel.areSourceUrlsValid) ...[
+                const SizedBox(height: 6),
+                Text(
+                  'Each source must be a valid http:// or https:// URL.',
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: colorScheme.error),
+                ),
+              ],
               const SizedBox(height: 4),
               Align(
                 alignment: Alignment.centerLeft,
                 child: InkWell(
                   borderRadius: BorderRadius.circular(6),
-                  onTap: () => widget.viewModel
-                      .setNoAvailableSource(!draft.noAvailableSource),
+                  onTap: () => widget.viewModel.setNoAvailableSource(
+                    !draft.noAvailableSource,
+                  ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 2),
                     child: Row(
@@ -125,12 +147,13 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
                         ),
                         Text(
                           'No available source',
-                          style:
-                              Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    fontSize: 11.5,
-                                    color: colorScheme.onSurface
-                                        .withValues(alpha: 0.55),
-                                  ),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                fontSize: 11.5,
+                                color: colorScheme.onSurface.withValues(
+                                  alpha: 0.55,
+                                ),
+                              ),
                         ),
                       ],
                     ),
@@ -140,9 +163,8 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
               const SizedBox(height: 18),
               Text(
                 'Artist & Contributors',
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                style: Theme.of(context).textTheme.titleSmall
+                    ?.copyWith(fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 8),
               SpaceSeparatedTagListBox(
@@ -150,6 +172,10 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
                 onAddTag: widget.viewModel.addArtistTag,
                 onUpdateTag: widget.viewModel.updateArtistTag,
                 onRemoveTag: widget.viewModel.removeArtistTag,
+                onSearchTags: (query) => widget.viewModel.searchTags(
+                  query,
+                  categories: const [1, 2],
+                ),
                 hintText: 'Type artist tag and press Space to add...',
                 entryIcon: Icons.brush_outlined,
                 inputIcon: Icons.person_add_alt_1,
@@ -158,10 +184,13 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
               TextField(
                 controller: _parentIdController,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Parent Post ID (optional)',
                   hintText: 'e.g. 1234567',
-                  prefixIcon: Icon(Icons.account_tree_outlined),
+                  prefixIcon: const Icon(Icons.account_tree_outlined),
+                  errorText: widget.viewModel.isParentIdValid
+                      ? null
+                      : 'Parent ID must be a positive number',
                 ),
                 onChanged: widget.viewModel.setParentId,
               ),

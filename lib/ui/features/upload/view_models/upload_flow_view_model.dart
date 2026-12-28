@@ -1,10 +1,14 @@
-import 'dart:typed_data';
+import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 
 import 'package:upload621/data/repositories/upload_repository.dart';
+import 'package:upload621/data/services/draft_storage.dart';
+import 'package:upload621/domain/models/allowed_media_formats.dart';
 import 'package:upload621/domain/models/character_options.dart';
 import 'package:upload621/domain/models/post_rating.dart';
+import 'package:upload621/domain/models/saved_upload_draft.dart';
+import 'package:upload621/domain/models/tag_search_result.dart';
 import 'package:upload621/domain/models/upload_draft.dart';
 import 'package:upload621/domain/models/upload_result.dart';
 
@@ -17,12 +21,36 @@ enum UploadStep {
   reviewAndUpload,
 }
 
-/// Manages state across the 3-step imageboard upload flow.
+typedef TagSearcher = Future<List<TagSearchResult>> Function(
+  String query, {
+  List<int>? categories,
+});
+
+/// Manages state across the 5-step imageboard upload flow.
 class UploadFlowViewModel extends ChangeNotifier {
-  UploadFlowViewModel({required UploadRepository uploadRepository})
-      : _uploadRepository = uploadRepository;
+  UploadFlowViewModel({
+    required UploadRepository uploadRepository,
+    TagSearcher? tagSearcher,
+    DraftStorage? draftStorage,
+  }) : _uploadRepository = uploadRepository,
+       _tagSearcher = tagSearcher,
+       _draftStorage = draftStorage ?? DraftStorage();
 
   final UploadRepository _uploadRepository;
+  final TagSearcher? _tagSearcher;
+  final DraftStorage _draftStorage;
+
+  String? _activeDraftId;
+  String? get activeDraftId => _activeDraftId;
+
+  Future<List<TagSearchResult>> searchTags(
+    String query, {
+    List<int>? categories,
+  }) {
+    final searcher = _tagSearcher;
+    if (searcher == null) return Future.value(const []);
+    return searcher(query, categories: categories);
+  }
 
   UploadStep _currentStep = UploadStep.selectMedia;
   UploadStep get currentStep => _currentStep;
@@ -33,6 +61,9 @@ class UploadFlowViewModel extends ChangeNotifier {
   bool _isUploading = false;
   bool get isUploading => _isUploading;
 
+  double? _uploadProgress;
+  double? get uploadProgress => _uploadProgress;
+
   UploadResult? _uploadResult;
   UploadResult? get uploadResult => _uploadResult;
 
@@ -41,9 +72,25 @@ class UploadFlowViewModel extends ChangeNotifier {
 
   static const int minimumTagCount = 10;
 
+  bool get isParentIdValid {
+    final trimmed = _draft.parentId.trim();
+    return trimmed.isEmpty || RegExp(r'^\d+$').hasMatch(trimmed);
+  }
+
+  static bool isValidHttpUrl(String rawUrl) {
+    final uri = Uri.tryParse(rawUrl.trim());
+    return uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty;
+  }
+
+  bool get areSourceUrlsValid =>
+      _draft.noAvailableSource || _draft.sourceUrls.every(isValidHttpUrl);
+
   bool get canProceedFromMedia => _draft.hasMedia;
 
-  bool get canProceedFromDetails => _draft.hasValidSource;
+  bool get canProceedFromDetails =>
+      _draft.hasValidSource && isParentIdValid && areSourceUrlsValid;
 
   bool get canProceedFromCharacters => true;
 
@@ -54,6 +101,7 @@ class UploadFlowViewModel extends ChangeNotifier {
     required String fileName,
     String? filePath,
     Uint8List? bytes,
+    Uint8List? thumbnailBytes,
     int? fileSizeBytes,
   }) {
     _draft = _draft.copyWith(
@@ -61,6 +109,7 @@ class UploadFlowViewModel extends ChangeNotifier {
       fileName: fileName,
       filePath: filePath,
       fileBytes: bytes,
+      thumbnailBytes: thumbnailBytes,
       fileSizeBytes: fileSizeBytes,
       mediaUrl: '',
     );
@@ -72,8 +121,9 @@ class UploadFlowViewModel extends ChangeNotifier {
   void setMediaUrl(String url) {
     final trimmed = url.trim();
     _draft = _draft.copyWith(
-      sourceType:
-          trimmed.isEmpty ? MediaSourceType.none : MediaSourceType.remoteUrl,
+      sourceType: trimmed.isEmpty
+          ? MediaSourceType.none
+          : MediaSourceType.remoteUrl,
       mediaUrl: url,
       clearFile: true,
     );
@@ -135,9 +185,14 @@ class UploadFlowViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool _containsTagIgnoreCase(String candidate) {
+    final lower = candidate.toLowerCase();
+    return _draft.allTags.any((t) => t.toLowerCase() == lower);
+  }
+
   void addCharacterName(String rawName) {
-    final normalized = rawName.trim();
-    if (normalized.isEmpty || _draft.characterNames.contains(normalized)) return;
+    final normalized = rawName.trim().toLowerCase();
+    if (normalized.isEmpty || _containsTagIgnoreCase(normalized)) return;
     _draft = _draft.copyWith(
       characterNames: [..._draft.characterNames, normalized],
     );
@@ -168,11 +223,9 @@ class UploadFlowViewModel extends ChangeNotifier {
   }
 
   void addSpeciesTag(String rawTag) {
-    final normalized = rawTag.trim();
-    if (normalized.isEmpty || _draft.speciesTags.contains(normalized)) return;
-    _draft = _draft.copyWith(
-      speciesTags: [..._draft.speciesTags, normalized],
-    );
+    final normalized = rawTag.trim().toLowerCase();
+    if (normalized.isEmpty || _containsTagIgnoreCase(normalized)) return;
+    _draft = _draft.copyWith(speciesTags: [..._draft.speciesTags, normalized]);
     notifyListeners();
   }
 
@@ -191,13 +244,10 @@ class UploadFlowViewModel extends ChangeNotifier {
   }
 
   void addGeneralTag(String rawTag) {
-    final normalized = rawTag.trim();
-    if (normalized.isEmpty) return;
-    if (_draft.generalTags.contains(normalized)) return;
+    final normalized = rawTag.trim().toLowerCase();
+    if (normalized.isEmpty || _containsTagIgnoreCase(normalized)) return;
 
-    _draft = _draft.copyWith(
-      generalTags: [..._draft.generalTags, normalized],
-    );
+    _draft = _draft.copyWith(generalTags: [..._draft.generalTags, normalized]);
     notifyListeners();
   }
 
@@ -215,11 +265,7 @@ class UploadFlowViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  List<String>? _updateTagInList(
-    List<String> tags,
-    int index,
-    String rawTag,
-  ) {
+  List<String>? _updateTagInList(List<String> tags, int index, String rawTag) {
     if (index < 0 || index >= tags.length) return null;
     final normalized = rawTag.trim();
     if (normalized.isEmpty) {
@@ -277,9 +323,7 @@ class UploadFlowViewModel extends ChangeNotifier {
     if (_draft.sourceUrls.length >= maxSourceUrls) return;
     if (_draft.sourceUrls.contains(normalized)) return;
 
-    _draft = _draft.copyWith(
-      sourceUrls: [..._draft.sourceUrls, normalized],
-    );
+    _draft = _draft.copyWith(sourceUrls: [..._draft.sourceUrls, normalized]);
     notifyListeners();
   }
 
@@ -307,9 +351,7 @@ class UploadFlowViewModel extends ChangeNotifier {
     if (normalized.isEmpty) return;
     if (_draft.artistTags.contains(normalized)) return;
 
-    _draft = _draft.copyWith(
-      artistTags: [..._draft.artistTags, normalized],
-    );
+    _draft = _draft.copyWith(artistTags: [..._draft.artistTags, normalized]);
     notifyListeners();
   }
 
@@ -387,24 +429,95 @@ class UploadFlowViewModel extends ChangeNotifier {
     if (_isUploading) return;
 
     _isUploading = true;
+    _uploadProgress = null;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      _uploadResult = await _uploadRepository.submitUpload(_draft);
+      _uploadResult = await _uploadRepository.submitUpload(
+        _draft,
+        onProgress: (progress) {
+          _uploadProgress = progress;
+          notifyListeners();
+        },
+      );
+      if (_uploadResult != null && _activeDraftId != null) {
+        await _draftStorage.deleteDraft(_activeDraftId!);
+        _activeDraftId = null;
+      }
     } catch (error) {
       _errorMessage = error.toString();
     } finally {
       _isUploading = false;
+      _uploadProgress = null;
       notifyListeners();
     }
   }
 
+  /// Saves the current post state into `~/.upload621/drafts/`.
+  Future<SavedUploadDraft> saveCurrentAsDraft() async {
+    final id =
+        _activeDraftId ??
+        'draft_${DateTime.now().toUtc().millisecondsSinceEpoch}';
+    _activeDraftId = id;
+    final saved = SavedUploadDraft(
+      id: id,
+      savedAt: DateTime.now().toUtc(),
+      draft: _draft,
+    );
+    await _draftStorage.saveDraft(saved);
+    return saved;
+  }
+
+  /// Loads all saved drafts from `~/.upload621/drafts/`, newest first.
+  Future<List<SavedUploadDraft>> loadSavedDrafts() =>
+      _draftStorage.loadDrafts();
+
+  /// Deletes a saved draft by [id].
+  Future<void> deleteSavedDraft(String id) async {
+    await _draftStorage.deleteDraft(id);
+    if (_activeDraftId == id) {
+      _activeDraftId = null;
+    }
+  }
+
+  /// Restores [saved] and navigates directly to the Post Info screen.
+  Future<void> resumeDraft(SavedUploadDraft saved) async {
+    var restored = saved.draft;
+    if (restored.sourceType == MediaSourceType.localFile &&
+        restored.filePath != null &&
+        restored.filePath!.isNotEmpty &&
+        restored.fileBytes == null) {
+      final format = AllowedMediaFormats.matchFilenameOrUrl(
+        restored.fileName ?? restored.filePath!,
+      );
+      if (format != null && !format.isVideo) {
+        try {
+          final file = File(restored.filePath!);
+          if (await file.exists()) {
+            restored = restored.copyWith(fileBytes: await file.readAsBytes());
+          }
+        } catch (_) {}
+      }
+    }
+
+    _activeDraftId = saved.id;
+    _draft = restored;
+    _currentStep = UploadStep.postDetails;
+    _isUploading = false;
+    _uploadProgress = null;
+    _uploadResult = null;
+    _errorMessage = null;
+    notifyListeners();
+  }
+
   /// Resets the wizard so the user can start a fresh upload.
   void resetFlow() {
+    _activeDraftId = null;
     _draft = const UploadDraft();
     _currentStep = UploadStep.selectMedia;
     _isUploading = false;
+    _uploadProgress = null;
     _uploadResult = null;
     _errorMessage = null;
     notifyListeners();
