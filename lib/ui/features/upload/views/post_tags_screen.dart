@@ -1,0 +1,187 @@
+import 'package:flutter/material.dart';
+
+import 'package:upload621/ui/core/widgets/media_preview_layout.dart';
+import 'package:upload621/ui/core/widgets/space_separated_tag_list_box.dart';
+import 'package:upload621/ui/core/widgets/tag_progress_bar.dart';
+import '../view_models/upload_flow_view_model.dart';
+
+/// Step 4: Collects general tags and optional contentious content tags.
+class PostTagsScreen extends StatelessWidget {
+  const PostTagsScreen({
+    super.key,
+    required this.viewModel,
+  });
+
+  final UploadFlowViewModel viewModel;
+
+  @override
+  Widget build(BuildContext context) {
+    final draft = viewModel.draft;
+    final totalTags = draft.countedTagCount;
+    final earlierTagCount =
+        (totalTags - draft.generalTags.length).clamp(0, totalTags);
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Column(
+      children: [
+        Expanded(
+          child: MediaPreviewLayout(
+            draft: draft,
+            title: 'Tags',
+            subtitle:
+                'Tag what is happening in the image. Press Space or Enter after each tag to add a new line.',
+            sideFooter: Card(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Post Details',
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                            color: colorScheme.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Rating: ${draft.rating.label}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    if (draft.artistTags.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        'Artists: ${draft.artistTags.join(', ')}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            children: [
+              Text(
+                'General Tags (${draft.generalTags.length})',
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
+              const SizedBox(height: 6),
+              SpaceSeparatedTagListBox(
+                tags: draft.generalTags,
+                onAddTag: viewModel.addGeneralTag,
+                onUpdateTag: viewModel.updateGeneralTag,
+                onRemoveTag: viewModel.removeGeneralTag,
+                hintText: 'Type a tag and press Space to add...',
+                entryIcon: Icons.tag,
+                inputIcon: Icons.add,
+              ),
+              const SizedBox(height: 24),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.warning_amber_rounded,
+                            size: 18,
+                            color: colorScheme.secondary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Contentious Content (${draft.contentiousTags.length})',
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleSmall
+                                ?.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Fetishes or subjects that other users may find extreme or objectionable. '
+                        'These allow users to find or blacklist content with ease. '
+                        'Make sure that you are tagging these upon initial upload.',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color:
+                                  colorScheme.onSurface.withValues(alpha: 0.72),
+                            ),
+                      ),
+                      const SizedBox(height: 10),
+                      SpaceSeparatedTagListBox(
+                        tags: draft.contentiousTags,
+                        onAddTag: viewModel.addContentiousTag,
+                        onUpdateTag: viewModel.updateContentiousTag,
+                        onRemoveTag: viewModel.removeContentiousTag,
+                        hintText: 'Type contentious tag and press Space...',
+                        entryIcon: Icons.warning_amber_rounded,
+                        inputIcon: Icons.add,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        SafeArea(
+          top: false,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+            decoration: BoxDecoration(
+              color: Theme.of(context).scaffoldBackgroundColor,
+              border: Border(
+                top: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TagProgressBar(
+                  tagCount: totalTags,
+                  minimumRequired: UploadFlowViewModel.minimumTagCount,
+                  detailsTagCount: earlierTagCount,
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: viewModel.previousStep,
+                        icon: const Icon(Icons.arrow_back),
+                        label: const Text('Back'),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 15),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      flex: 2,
+                      child: FilledButton.icon(
+                        onPressed: viewModel.canProceedFromTags
+                            ? viewModel.nextStep
+                            : null,
+                        icon: const Icon(Icons.arrow_forward),
+                        label: const Text('Next'),
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 15),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
