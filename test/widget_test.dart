@@ -865,7 +865,7 @@ void main() {
       );
 
       expect(find.text('0 slots left'), findsNothing);
-      expect(find.text('Uploads: 84'), findsOneWidget);
+      expect(find.text('Unlimited uploads'), findsOneWidget);
     },
   );
 
@@ -1004,4 +1004,58 @@ void main() {
     expect(fetchCount, greaterThanOrEqualTo(2));
     expect(authViewModel.userProfile?.remainingUploadSlots, lessThan(10));
   });
+
+  testWidgets(
+    'Clicking remote URL bulk thumbnail on Tags screen shows Image.network in dialog',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final viewModel = UploadFlowViewModel(
+        uploadRepository: DummyUploadRepository(simulatedDelay: Duration.zero),
+      );
+      final authViewModel = AuthViewModel(
+        storage: CredentialsStorage(),
+        initialCredentials: const E621Credentials(
+          username: 'tester',
+          apiKey: 'dummy_key',
+        ),
+      );
+
+      viewModel.addRemoteUrls([
+        'https://d.furaffinity.net/art/item1.png',
+        'https://d.furaffinity.net/art/item2.png',
+      ]);
+      viewModel.goToStep(UploadStep.postTags);
+
+      await tester.pumpWidget(
+        Upload621App(viewModel: viewModel, authViewModel: authViewModel),
+      );
+
+      await tester.tap(find.byType(Image).at(1));
+      await tester.pump();
+
+      expect(find.text('Additional Item-Specific Tags (0)'), findsOneWidget);
+      final dialogImages = tester
+          .widgetList<Image>(
+            find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.byType(Image),
+            ),
+          )
+          .toList();
+      expect(dialogImages, hasLength(1));
+      expect(
+        (dialogImages.single.image as NetworkImage).url,
+        anyOf(
+          'https://d.furaffinity.net/art/item1.png',
+          'https://d.furaffinity.net/art/item2.png',
+        ),
+      );
+    },
+  );
 }

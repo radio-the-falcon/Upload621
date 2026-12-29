@@ -20,7 +20,10 @@ class UploadRequestDto {
     this.asPending = true,
   });
 
-  factory UploadRequestDto.fromDraft(UploadDraft draft) {
+  factory UploadRequestDto.fromDraft(
+    UploadDraft draft, {
+    bool asPending = true,
+  }) {
     final isLocal = draft.sourceType == MediaSourceType.localFile;
     return UploadRequestDto(
       tagString: draft.allTags.join(' '),
@@ -38,6 +41,7 @@ class UploadRequestDto {
           ? null
           : draft.description.trim(),
       parentId: int.tryParse(draft.parentId.trim()),
+      asPending: asPending,
     );
   }
 

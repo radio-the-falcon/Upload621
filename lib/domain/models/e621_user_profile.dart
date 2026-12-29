@@ -21,7 +21,9 @@ class E621UserProfile {
       uploadLimit: (json['upload_limit'] as num?)?.toInt(),
       uploadSlots: (json['upload_slots'] as num?)?.toInt(),
       uploadKarma: (json['upload_karma'] as num?)?.toInt() ?? 0,
-      canUploadFree: json['can_upload_free'] as bool? ?? false,
+      canUploadFree:
+          (json['can_upload_free'] as bool? ?? false) ||
+          (json['upload_karma_free'] as bool? ?? false),
       pendingUploadCount: (json['pending_upload_count'] as num?)?.toInt() ?? 0,
     );
   }

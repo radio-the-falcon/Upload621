@@ -502,27 +502,38 @@ class _UploadQuotaBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final uploadLimitUrl = 'https://e621.net/users/${profile.id}/upload_limit';
     if (profile.canUploadFree) {
+      final freeTextColor = Colors.white.withValues(alpha: 0.88);
       return Padding(
         padding: const EdgeInsets.only(right: 8),
         child: Tooltip(
           message:
-              'Unlimited uploads • Total uploads: ${profile.postUploadCount}',
-          child: SizedBox(
-            height: 32,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+              'Uploads bypass the review queue • Total uploads: ${profile.postUploadCount}\n'
+              'Click to open e621.net/users/${profile.id}/upload_limit',
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              onTap: () => launchUrl(
+                Uri.parse(uploadLimitUrl),
+                mode: LaunchMode.externalApplication,
               ),
-              child: Center(
-                widthFactor: 1,
-                child: Text(
-                  'Uploads: ${profile.postUploadCount}',
-                  style: Theme.of(context).textTheme.labelSmall
-                      ?.copyWith(color: Colors.white.withValues(alpha: 0.85)),
+              child: SizedBox(
+                height: 32,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Center(
+                    widthFactor: 1,
+                    child: Text(
+                      'Unlimited uploads',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: freeTextColor,
+                        decoration: TextDecoration.underline,
+                        decorationColor: freeTextColor,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -533,7 +544,6 @@ class _UploadQuotaBadge extends StatelessWidget {
 
     final remaining = profile.remainingUploadSlots;
     final isAtLimit = profile.isUploadLimitReached;
-    final uploadLimitUrl = 'https://e621.net/users/${profile.id}/upload_limit';
 
     final slotNoun = remaining == 1 ? 'slot' : 'slots';
     final labelText = '$remaining $slotNoun left';

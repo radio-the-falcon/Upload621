@@ -51,5 +51,19 @@ void main() {
       expect(response.postId, 99999);
       expect(response.location, '/posts/99999');
     });
+
+    test(
+      'UploadRequestDto omits upload[as_pending] when asPending is false',
+      () {
+        const draft = UploadDraft(
+          sourceType: MediaSourceType.remoteUrl,
+          mediaUrl: 'https://cdn.example/img.png',
+          noAvailableSource: true,
+        );
+        final dto = UploadRequestDto.fromDraft(draft, asPending: false);
+        final fields = dto.toFormFields();
+        expect(fields.containsKey('upload[as_pending]'), isFalse);
+      },
+    );
   });
 }

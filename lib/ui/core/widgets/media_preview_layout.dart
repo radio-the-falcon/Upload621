@@ -194,11 +194,14 @@ class _BulkSidebarPreview extends StatelessWidget {
                   color: colorScheme.primary,
                 ),
                 const SizedBox(width: 6),
-                Text(
-                  'Batch Preview (${items.length} files)',
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    color: colorScheme.primary,
-                    fontWeight: FontWeight.w700,
+                Flexible(
+                  child: Text(
+                    'Batch Preview (${items.length} files)',
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: colorScheme.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
               ],

@@ -39,7 +39,12 @@ class PostTagsScreen extends StatelessWidget {
                         height: 220,
                         child: MediaThumbnailCard(
                           draft: UploadDraft(
-                            sourceType: MediaSourceType.localFile,
+                            sourceType:
+                                item.mediaUrl != null &&
+                                    item.mediaUrl!.trim().isNotEmpty
+                                ? MediaSourceType.remoteUrl
+                                : MediaSourceType.localFile,
+                            mediaUrl: item.mediaUrl ?? '',
                             fileName: item.fileName,
                             filePath: item.filePath,
                             fileBytes: item.fileBytes,

@@ -132,11 +132,14 @@ class RemoteUploadRepository implements UploadRepository {
   RemoteUploadRepository({
     required E621ApiService apiService,
     required CredentialsStorage credentialsStorage,
+    bool Function()? isUploadFree,
   }) : _apiService = apiService,
-       _credentialsStorage = credentialsStorage;
+       _credentialsStorage = credentialsStorage,
+       _isUploadFree = isUploadFree;
 
   final E621ApiService _apiService;
   final CredentialsStorage _credentialsStorage;
+  final bool Function()? _isUploadFree;
 
   Future<E621Credentials> _requireCredentials() async {
     final credentials = await _credentialsStorage.load();
@@ -155,7 +158,10 @@ class RemoteUploadRepository implements UploadRepository {
   }) async {
     final credentials = await _requireCredentials();
 
-    final request = UploadRequestDto.fromDraft(draft);
+    final request = UploadRequestDto.fromDraft(
+      draft,
+      asPending: !(_isUploadFree?.call() ?? false),
+    );
     final response = await _apiService.createUpload(
       request,
       credentials: credentials,

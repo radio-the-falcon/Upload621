@@ -25,6 +25,7 @@ void main() {
   final uploadRepository = RemoteUploadRepository(
     apiService: apiService,
     credentialsStorage: credentialsStorage,
+    isUploadFree: () => authViewModel.userProfile?.canUploadFree ?? false,
   );
   final uploadFlowViewModel = UploadFlowViewModel(
     uploadRepository: uploadRepository,
