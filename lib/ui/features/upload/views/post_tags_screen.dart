@@ -126,7 +126,7 @@ class PostTagsScreen extends StatelessWidget {
                 onUpdateTag: viewModel.updateGeneralTag,
                 onRemoveTag: viewModel.removeGeneralTag,
                 onSearchTags: (query) =>
-                    viewModel.searchTags(query, categories: const [0]),
+                    viewModel.searchTags(query, categories: const [0, 7, 8]),
                 hintText: 'Type a tag and press Space to add...',
                 entryIcon: Icons.tag,
                 inputIcon: Icons.add,

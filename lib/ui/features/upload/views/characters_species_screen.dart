@@ -108,7 +108,7 @@ class CharactersSpeciesScreen extends StatelessWidget {
                 onUpdateTag: viewModel.updateCharacterName,
                 onRemoveTag: viewModel.removeCharacterName,
                 onSearchTags: (query) =>
-                    viewModel.searchTags(query, categories: const [4]),
+                    viewModel.searchTags(query, categories: const [3, 4]),
                 hintText: 'Ex: character_name',
                 entryIcon: Icons.badge_outlined,
                 inputIcon: Icons.person_outline,
