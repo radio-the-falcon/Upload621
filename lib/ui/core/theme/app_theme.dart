@@ -9,6 +9,8 @@ class AppTheme {
   static const Color _cardDark = Color(0xFF152A45);
   static const Color _accentAmber = Color(0xFFFBBF24);
 
+  static const String _fontFamily = 'InstrumentSans';
+
   static ThemeData get darkTheme {
     final colorScheme = ColorScheme.fromSeed(
       seedColor: _primaryNavy,
@@ -23,6 +25,7 @@ class AppTheme {
     return ThemeData(
       useMaterial3: true,
       colorScheme: colorScheme,
+      fontFamily: _fontFamily,
       scaffoldBackgroundColor: _surfaceDark,
       appBarTheme: const AppBarTheme(
         backgroundColor: _primaryNavy,

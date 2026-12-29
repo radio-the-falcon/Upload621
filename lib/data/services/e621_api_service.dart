@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:upload621/domain/models/e621_credentials.dart';
 import 'package:upload621/domain/models/e621_pool.dart';
+import 'package:upload621/domain/models/e621_user_profile.dart';
 import 'package:upload621/domain/models/tag_search_result.dart';
 
 import '../models/upload_request_dto.dart';
@@ -28,6 +29,7 @@ class E621ApiService {
     this.userAgent = defaultUserAgent,
     http.Client? client,
     CredentialsStorage? credentialsStorage,
+    this.profileRequestDelay = const Duration(milliseconds: 700),
   }) : _client = client ?? http.Client(),
        _credentialsStorage = credentialsStorage;
 
@@ -39,6 +41,7 @@ class E621ApiService {
   final String userAgent;
   final http.Client _client;
   final CredentialsStorage? _credentialsStorage;
+  final Duration profileRequestDelay;
 
   /// Verifies [credentials] against e621 using an authenticated endpoint.
   Future<void> verifyCredentials(E621Credentials credentials) async {
@@ -74,6 +77,97 @@ class E621ApiService {
     } catch (error) {
       throw E621ApiException('Could not verify credentials: $error');
     }
+  }
+
+  /// Fetches the user profile for [credentials] via `GET /users.json`.
+  ///
+  /// Returns `null` if the profile cannot be fetched or no exact username match
+  /// is found.
+  Future<E621UserProfile?> fetchCurrentUserProfile(
+    E621Credentials credentials,
+  ) async {
+    final trimmedUsername = credentials.username.trim();
+    if (trimmedUsername.isEmpty) return null;
+
+    final uri = Uri.parse('$baseUrl/users.json').replace(
+      queryParameters: <String, String>{
+        'search[name_matches]': trimmedUsername,
+      },
+    );
+    final basicToken = base64Encode(
+      utf8.encode('${credentials.username}:${credentials.apiKey}'),
+    );
+    final headers = <String, String>{
+      'Authorization': 'Basic $basicToken',
+      'User-Agent': userAgent,
+      'Accept': 'application/json',
+    };
+
+    try {
+      final response = await _client
+          .get(uri, headers: headers)
+          .timeout(_shortTimeout);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return null;
+      }
+
+      final decoded = jsonDecode(response.body);
+      final List<dynamic>? rawUsers;
+      if (decoded is List<dynamic>) {
+        rawUsers = decoded;
+      } else if (decoded is Map<String, dynamic> &&
+          decoded['users'] is List<dynamic>) {
+        rawUsers = decoded['users'] as List<dynamic>;
+      } else {
+        return null;
+      }
+
+      final lowerTarget = trimmedUsername.toLowerCase();
+      for (final item in rawUsers) {
+        if (item is Map<String, dynamic>) {
+          final profile = E621UserProfile.fromJson(item);
+          if (profile.id > 0 && profile.name.toLowerCase() == lowerTarget) {
+            if (profile.canUploadFree) {
+              return profile;
+            }
+            if (profileRequestDelay > Duration.zero) {
+              await Future<void>.delayed(profileRequestDelay);
+            }
+            final limitInfo = await _fetchUploadLimit(profile.id, headers);
+            return profile.copyWith(
+              uploadLimit: limitInfo.uploadLimit,
+              uploadSlots: limitInfo.uploadSlots,
+            );
+          }
+        }
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<({int? uploadLimit, int? uploadSlots})> _fetchUploadLimit(
+    int userId,
+    Map<String, String> headers,
+  ) async {
+    try {
+      final uri = Uri.parse('$baseUrl/users/$userId/upload_limit.json');
+      final response = await _client
+          .get(uri, headers: headers)
+          .timeout(_shortTimeout);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return (uploadLimit: null, uploadSlots: null);
+      }
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        return (
+          uploadLimit: (decoded['upload_limit'] as num?)?.toInt(),
+          uploadSlots: (decoded['upload_slots'] as num?)?.toInt(),
+        );
+      }
+    } catch (_) {}
+    return (uploadLimit: null, uploadSlots: null);
   }
 
   /// Searches e621 tags via `GET /tags.json` matching [query] as a prefix.

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:upload621/ui/core/widgets/app_brand_title.dart';
 import 'package:flutter/services.dart';
+import 'package:upload621/domain/models/e621_user_profile.dart';
+import 'package:upload621/ui/core/widgets/app_brand_title.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/widgets/step_progress_header.dart';
 import '../../auth/view_models/auth_view_model.dart';
@@ -23,6 +25,8 @@ class UploadFlowShell extends StatelessWidget {
   final UploadFlowViewModel viewModel;
   final AuthViewModel? authViewModel;
 
+  static const double _appBarControlHeight = 32;
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
@@ -30,58 +34,235 @@ class UploadFlowShell extends StatelessWidget {
       builder: (context, _) {
         return Scaffold(
           appBar: AppBar(
-            title: InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: (viewModel.isUploading || viewModel.isApplyingPool)
-                  ? null
-                  : () => _handleHomeTap(context),
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                child: AppBrandTitle(),
+            centerTitle: true,
+            leadingWidth: 132,
+            leading: Padding(
+              padding: const EdgeInsets.only(left: 12),
+              child: Center(
+                child: SizedBox(
+                  height: _appBarControlHeight,
+                  child: OutlinedButton.icon(
+                    onPressed:
+                        (viewModel.isUploading || viewModel.isApplyingPool)
+                        ? null
+                        : () => _handleHomeTap(context),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.28),
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      minimumSize: const Size(0, _appBarControlHeight),
+                      maximumSize: const Size(
+                        double.infinity,
+                        _appBarControlHeight,
+                      ),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.add, size: 16),
+                    label: const Text('New post'),
+                  ),
+                ),
               ),
             ),
+            title: const AppBrandTitle(),
             actions: [
               if (viewModel.currentStep != UploadStep.selectMedia &&
                   viewModel.uploadResult == null &&
                   !viewModel.isUploading &&
                   !viewModel.isApplyingPool)
-                TextButton.icon(
-                  onPressed: () async {
-                    await viewModel.saveCurrentAsDraft();
-                    viewModel.resetFlow();
-                    if (!context.mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Draft saved to ~/.upload621/drafts.'),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.save_outlined, size: 18),
-                  label: const Text('Save as draft'),
-                ),
-              if (authViewModel?.credentials != null) ...[
                 Center(
                   child: Padding(
-                    padding: const EdgeInsets.only(right: 4),
-                    child: Text(
-                      authViewModel!.credentials!.username,
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: Colors.white.withValues(alpha: 0.8),
+                    padding: const EdgeInsets.only(right: 6),
+                    child: SizedBox(
+                      height: _appBarControlHeight,
+                      child: TextButton.icon(
+                        onPressed: () async {
+                          await viewModel.saveCurrentAsDraft();
+                          viewModel.resetFlow();
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Draft saved to ~/.upload621/drafts.',
+                              ),
+                            ),
+                          );
+                        },
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          minimumSize: const Size(0, _appBarControlHeight),
+                          maximumSize: const Size(
+                            double.infinity,
+                            _appBarControlHeight,
+                          ),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        icon: const Icon(Icons.save_outlined, size: 18),
+                        label: const Text('Save as draft'),
                       ),
                     ),
                   ),
                 ),
-                IconButton(
-                  tooltip: 'View error logs',
-                  onPressed: () => _showErrorLogsDialog(context),
-                  icon: const Icon(Icons.receipt_long_outlined, size: 20),
+              if (authViewModel != null)
+                ListenableBuilder(
+                  listenable: authViewModel!,
+                  builder: (context, _) {
+                    final credentials = authViewModel!.credentials;
+                    if (credentials == null) {
+                      return const SizedBox.shrink();
+                    }
+                    final profile = authViewModel!.userProfile;
+                    return Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (profile != null)
+                          _UploadQuotaBadge(profile: profile),
+                        Padding(
+                          padding: const EdgeInsets.only(right: 4),
+                          child: Tooltip(
+                            message: profile != null
+                                ? 'Upload karma: ${profile.uploadKarma} • Open e621.net/users/${profile.id}'
+                                : credentials.username,
+                            child: Material(
+                              color: Colors.transparent,
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(999),
+                                onTap: profile != null
+                                    ? () => launchUrl(
+                                        Uri.parse(
+                                          'https://e621.net/users/${profile.id}',
+                                        ),
+                                        mode: LaunchMode.externalApplication,
+                                      )
+                                    : null,
+                                child: SizedBox(
+                                  height: _appBarControlHeight,
+                                  child: Ink(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .primary,
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Center(
+                                      widthFactor: 1,
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            credentials.username,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .labelSmall
+                                                ?.copyWith(
+                                                  color: Theme.of(context)
+                                                      .colorScheme
+                                                      .onPrimary,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                          ),
+                                          if (profile != null) ...[
+                                            const SizedBox(width: 6),
+                                            Text(
+                                              '🌟',
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .labelSmall
+                                                  ?.copyWith(
+                                                    shadows: const [
+                                                      Shadow(
+                                                        offset: Offset(-1, -1),
+                                                        color: Colors.black,
+                                                        blurRadius: 0.5,
+                                                      ),
+                                                      Shadow(
+                                                        offset: Offset(1, -1),
+                                                        color: Colors.black,
+                                                        blurRadius: 0.5,
+                                                      ),
+                                                      Shadow(
+                                                        offset: Offset(1, 1),
+                                                        color: Colors.black,
+                                                        blurRadius: 0.5,
+                                                      ),
+                                                      Shadow(
+                                                        offset: Offset(-1, 1),
+                                                        color: Colors.black,
+                                                        blurRadius: 0.5,
+                                                      ),
+                                                      Shadow(
+                                                        offset: Offset(0, -1.2),
+                                                        color: Colors.black,
+                                                        blurRadius: 0.5,
+                                                      ),
+                                                      Shadow(
+                                                        offset: Offset(0, 1.2),
+                                                        color: Colors.black,
+                                                        blurRadius: 0.5,
+                                                      ),
+                                                      Shadow(
+                                                        offset: Offset(-1.2, 0),
+                                                        color: Colors.black,
+                                                        blurRadius: 0.5,
+                                                      ),
+                                                      Shadow(
+                                                        offset: Offset(1.2, 0),
+                                                        color: Colors.black,
+                                                        blurRadius: 0.5,
+                                                      ),
+                                                    ],
+                                                  ),
+                                            ),
+                                            const SizedBox(width: 3),
+                                            Text(
+                                              '${profile.uploadKarma}',
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .labelSmall
+                                                  ?.copyWith(
+                                                    color: Theme.of(context)
+                                                        .colorScheme
+                                                        .onPrimary,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        _AltOnlyErrorLogsButton(
+                          onPressed: () => _showErrorLogsDialog(context),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: IconButton(
+                            tooltip: 'Sign out / change API key',
+                            onPressed: authViewModel!.logout,
+                            style: IconButton.styleFrom(
+                              fixedSize: const Size(
+                                _appBarControlHeight,
+                                _appBarControlHeight,
+                              ),
+                              padding: EdgeInsets.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            icon: const Icon(Icons.logout, size: 20),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
-                IconButton(
-                  tooltip: 'Sign out / change API key',
-                  onPressed: authViewModel!.logout,
-                  icon: const Icon(Icons.logout, size: 20),
-                ),
-              ],
             ],
           ),
           body: Center(
@@ -122,6 +303,7 @@ class UploadFlowShell extends StatelessWidget {
                       ),
                       UploadStep.reviewAndUpload => ReviewUploadScreen(
                         viewModel: viewModel,
+                        authViewModel: authViewModel,
                       ),
                     },
                   ),
@@ -258,6 +440,160 @@ class UploadFlowShell extends StatelessWidget {
           },
         );
       },
+    );
+  }
+}
+
+class _AltOnlyErrorLogsButton extends StatefulWidget {
+  const _AltOnlyErrorLogsButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  State<_AltOnlyErrorLogsButton> createState() =>
+      _AltOnlyErrorLogsButtonState();
+}
+
+class _AltOnlyErrorLogsButtonState extends State<_AltOnlyErrorLogsButton> {
+  late bool _isAltPressed = HardwareKeyboard.instance.isAltPressed;
+
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_handleKeyEvent);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
+    super.dispose();
+  }
+
+  bool _handleKeyEvent(KeyEvent event) {
+    final pressed = HardwareKeyboard.instance.isAltPressed;
+    if (pressed != _isAltPressed && mounted) {
+      setState(() => _isAltPressed = pressed);
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_isAltPressed) {
+      return const SizedBox.shrink();
+    }
+    return IconButton(
+      tooltip: 'View error logs',
+      onPressed: widget.onPressed,
+      style: IconButton.styleFrom(
+        fixedSize: const Size(32, 32),
+        padding: EdgeInsets.zero,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      icon: const Icon(Icons.receipt_long_outlined, size: 20),
+    );
+  }
+}
+
+class _UploadQuotaBadge extends StatelessWidget {
+  const _UploadQuotaBadge({required this.profile});
+
+  final E621UserProfile profile;
+
+  @override
+  Widget build(BuildContext context) {
+    if (profile.canUploadFree) {
+      return Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: Tooltip(
+          message:
+              'Unlimited uploads • Total uploads: ${profile.postUploadCount}',
+          child: SizedBox(
+            height: 32,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+              ),
+              child: Center(
+                widthFactor: 1,
+                child: Text(
+                  'Uploads: ${profile.postUploadCount}',
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(color: Colors.white.withValues(alpha: 0.85)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final remaining = profile.remainingUploadSlots;
+    final isAtLimit = profile.isUploadLimitReached;
+    final uploadLimitUrl = 'https://e621.net/users/${profile.id}/upload_limit';
+
+    final slotNoun = remaining == 1 ? 'slot' : 'slots';
+    final labelText = '$remaining $slotNoun left';
+
+    final tooltipMessage = isAtLimit
+        ? 'You have reached your unapproved upload limit. You can save drafts '
+              'to upload later until a moderator clears your queue.\n'
+              'Click to open e621.net/users/${profile.id}/upload_limit'
+        : 'Open e621.net/users/${profile.id}/upload_limit';
+
+    final textColor = isAtLimit
+        ? const Color(0xFFFCA5A5)
+        : Colors.white.withValues(alpha: 0.88);
+
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Tooltip(
+        message: tooltipMessage,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: () => launchUrl(
+              Uri.parse(uploadLimitUrl),
+              mode: LaunchMode.externalApplication,
+            ),
+            child: SizedBox(
+              height: 32,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Center(
+                  widthFactor: 1,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (isAtLimit) ...[
+                        Icon(
+                          Icons.warning_amber_rounded,
+                          size: 14,
+                          color: textColor,
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                      Text(
+                        labelText,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: textColor,
+                          fontWeight: isAtLimit ? FontWeight.w600 : null,
+                          decoration: TextDecoration.underline,
+                          decorationColor: textColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

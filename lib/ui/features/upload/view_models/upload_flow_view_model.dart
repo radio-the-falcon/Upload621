@@ -149,13 +149,17 @@ class UploadFlowViewModel extends ChangeNotifier {
     }
     if (items.length == 1) {
       final only = items.first;
-      setLocalFile(
-        fileName: only.fileName,
-        filePath: only.filePath,
-        bytes: only.fileBytes,
-        thumbnailBytes: only.thumbnailBytes,
-        fileSizeBytes: only.fileSizeBytes,
-      );
+      if (only.isRemote) {
+        setMediaUrl(only.mediaUrl!);
+      } else {
+        setLocalFile(
+          fileName: only.fileName,
+          filePath: only.filePath,
+          bytes: only.fileBytes,
+          thumbnailBytes: only.thumbnailBytes,
+          fileSizeBytes: only.fileSizeBytes,
+        );
+      }
       return;
     }
     final sorted = naturalSortMediaItems(items);
@@ -189,11 +193,14 @@ class UploadFlowViewModel extends ChangeNotifier {
     ];
 
     final seenKeys = {
-      for (final item in existing) item.filePath ?? item.fileName,
+      for (final item in existing)
+        item.isRemote ? item.mediaUrl! : (item.filePath ?? item.fileName),
     };
     final additions = <BulkMediaItem>[];
     for (final item in items) {
-      final key = item.filePath ?? item.fileName;
+      final key = item.isRemote
+          ? item.mediaUrl!
+          : (item.filePath ?? item.fileName);
       if (seenKeys.add(key)) {
         additions.add(item);
       }
@@ -255,13 +262,17 @@ class UploadFlowViewModel extends ChangeNotifier {
     items.removeAt(index);
     if (items.length == 1) {
       final only = items.first;
-      setLocalFile(
-        fileName: only.fileName,
-        filePath: only.filePath,
-        bytes: only.fileBytes,
-        thumbnailBytes: only.thumbnailBytes,
-        fileSizeBytes: only.fileSizeBytes,
-      );
+      if (only.isRemote) {
+        setMediaUrl(only.mediaUrl!);
+      } else {
+        setLocalFile(
+          fileName: only.fileName,
+          filePath: only.filePath,
+          bytes: only.fileBytes,
+          thumbnailBytes: only.thumbnailBytes,
+          fileSizeBytes: only.fileSizeBytes,
+        );
+      }
       return;
     }
     _draft = _draft.copyWith(bulkItems: items);
@@ -320,6 +331,141 @@ class UploadFlowViewModel extends ChangeNotifier {
     if (tagIndex < 0 || tagIndex >= item.additionalTags.length) return;
     final updated = [...item.additionalTags]..removeAt(tagIndex);
     _updateBulkItemAt(index, item.copyWith(additionalTags: updated));
+  }
+
+  /// All remote URLs currently in the upload (single URL or remote items in bulk).
+  List<String> get remoteUrls {
+    if (_draft.bulkItems.isNotEmpty) {
+      return [
+        for (final item in _draft.bulkItems)
+          if (item.isRemote) item.mediaUrl!,
+      ];
+    }
+    if (_draft.sourceType == MediaSourceType.remoteUrl &&
+        _draft.mediaUrl.trim().isNotEmpty) {
+      return [_draft.mediaUrl.trim()];
+    }
+    return const [];
+  }
+
+  /// Adds a single remote URL (splitting on whitespace if pasted in bulk).
+  void addRemoteUrl(String rawUrl) {
+    final parts = rawUrl
+        .split(RegExp(r'[\s\n]+'))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList(growable: false);
+    addRemoteUrls(parts);
+  }
+
+  /// Updates the remote URL at [remoteIndex] (within [remoteUrls]).
+  void updateRemoteUrlAt(int remoteIndex, String rawUrl) {
+    final normalized = rawUrl.trim();
+    if (normalized.isEmpty) {
+      removeRemoteUrlAt(remoteIndex);
+      return;
+    }
+
+    if (_draft.bulkItems.isEmpty) {
+      if (remoteIndex == 0 && _draft.sourceType == MediaSourceType.remoteUrl) {
+        setMediaUrl(normalized);
+      }
+      return;
+    }
+
+    var currentRemote = 0;
+    for (var i = 0; i < _draft.bulkItems.length; i++) {
+      final item = _draft.bulkItems[i];
+      if (!item.isRemote) continue;
+      if (currentRemote == remoteIndex) {
+        final updated = _bulkItemFromUrl(normalized).copyWith(
+          ratingOverride: item.ratingOverride,
+          additionalTags: item.additionalTags,
+        );
+        _updateBulkItemAt(i, updated);
+        return;
+      }
+      currentRemote++;
+    }
+  }
+
+  /// Removes the remote URL at [remoteIndex] (within [remoteUrls]).
+  void removeRemoteUrlAt(int remoteIndex) {
+    if (_draft.bulkItems.isEmpty) {
+      if (remoteIndex == 0 && _draft.sourceType == MediaSourceType.remoteUrl) {
+        clearMedia();
+      }
+      return;
+    }
+
+    var currentRemote = 0;
+    for (var i = 0; i < _draft.bulkItems.length; i++) {
+      if (!_draft.bulkItems[i].isRemote) continue;
+      if (currentRemote == remoteIndex) {
+        removeBulkItem(i);
+        return;
+      }
+      currentRemote++;
+    }
+  }
+
+  /// Adds one or more remote URLs to the current upload (entering bulk mode if 2+).
+  void addRemoteUrls(List<String> rawUrls) {
+    final cleaned = [
+      for (final raw in rawUrls)
+        if (raw.trim().isNotEmpty) raw.trim(),
+    ];
+    if (cleaned.isEmpty) return;
+
+    final existing = <BulkMediaItem>[
+      if (_draft.bulkItems.isNotEmpty)
+        ..._draft.bulkItems
+      else if (_draft.sourceType == MediaSourceType.localFile &&
+          _draft.fileName != null)
+        BulkMediaItem(
+          id: _draft.filePath ?? _draft.fileName!,
+          fileName: _draft.fileName!,
+          filePath: _draft.filePath,
+          fileBytes: _draft.fileBytes,
+          thumbnailBytes: _draft.thumbnailBytes,
+          fileSizeBytes: _draft.fileSizeBytes,
+        )
+      else if (_draft.sourceType == MediaSourceType.remoteUrl &&
+          _draft.mediaUrl.trim().isNotEmpty)
+        _bulkItemFromUrl(_draft.mediaUrl.trim()),
+    ];
+
+    final seenKeys = {
+      for (final item in existing)
+        item.isRemote ? item.mediaUrl! : (item.filePath ?? item.fileName),
+    };
+    final additions = <BulkMediaItem>[
+      for (final url in cleaned)
+        if (seenKeys.add(url)) _bulkItemFromUrl(url),
+    ];
+
+    final combined = [...existing, ...additions];
+    if (combined.length == 1 && combined.first.isRemote) {
+      setMediaUrl(combined.first.mediaUrl!);
+      return;
+    }
+
+    _draft = _draft.copyWith(
+      sourceType: MediaSourceType.remoteUrl,
+      mediaUrl: '',
+      clearFile: true,
+      bulkItems: combined,
+    );
+    _clearResultAndError();
+    notifyListeners();
+  }
+
+  static BulkMediaItem _bulkItemFromUrl(String url) {
+    final uri = Uri.tryParse(url);
+    final segments =
+        uri?.pathSegments.where((s) => s.isNotEmpty).toList() ?? [];
+    final fileName = segments.isNotEmpty ? segments.last : url;
+    return BulkMediaItem(id: 'url_$url', fileName: fileName, mediaUrl: url);
   }
 
   /// Sets a remote image URL for upload.
@@ -855,23 +1001,37 @@ class UploadFlowViewModel extends ChangeNotifier {
             ? (i == 0 ? '' : (firstPostId?.toString() ?? ''))
             : _draft.parentId;
 
-        final itemDraft = _draft.copyWith(
-          sourceType: MediaSourceType.localFile,
-          fileName: item.fileName,
-          filePath: item.filePath,
-          fileBytes: item.fileBytes,
-          thumbnailBytes: item.thumbnailBytes,
-          fileSizeBytes: item.fileSizeBytes,
-          mediaUrl: '',
-          rating: item.effectiveRating(_draft.rating),
-          generalTags: [
-            ..._draft.generalTags,
-            for (final tag in item.additionalTags)
-              if (!_draft.generalTags.contains(tag)) tag,
-          ],
-          parentId: effectiveParentId,
-          bulkItems: const [],
-        );
+        final itemDraft = item.isRemote
+            ? _draft.copyWith(
+                sourceType: MediaSourceType.remoteUrl,
+                mediaUrl: item.mediaUrl!,
+                clearFile: true,
+                rating: item.effectiveRating(_draft.rating),
+                generalTags: [
+                  ..._draft.generalTags,
+                  for (final tag in item.additionalTags)
+                    if (!_draft.generalTags.contains(tag)) tag,
+                ],
+                parentId: effectiveParentId,
+                bulkItems: const [],
+              )
+            : _draft.copyWith(
+                sourceType: MediaSourceType.localFile,
+                fileName: item.fileName,
+                filePath: item.filePath,
+                fileBytes: item.fileBytes,
+                thumbnailBytes: item.thumbnailBytes,
+                fileSizeBytes: item.fileSizeBytes,
+                mediaUrl: '',
+                rating: item.effectiveRating(_draft.rating),
+                generalTags: [
+                  ..._draft.generalTags,
+                  for (final tag in item.additionalTags)
+                    if (!_draft.generalTags.contains(tag)) tag,
+                ],
+                parentId: effectiveParentId,
+                bulkItems: const [],
+              );
 
         try {
           final result = await _uploadRepository.submitUpload(
@@ -1134,21 +1294,34 @@ class UploadFlowViewModel extends ChangeNotifier {
 
     if (remainingItems.length == 1) {
       final only = remainingItems.first;
-      nextDraft = nextDraft.copyWith(
-        sourceType: MediaSourceType.localFile,
-        fileName: only.fileName,
-        filePath: only.filePath,
-        fileBytes: only.fileBytes,
-        thumbnailBytes: only.thumbnailBytes,
-        fileSizeBytes: only.fileSizeBytes,
-        rating: only.effectiveRating(nextDraft.rating),
-        generalTags: [
-          ...nextDraft.generalTags,
-          for (final tag in only.additionalTags)
-            if (!nextDraft.generalTags.contains(tag)) tag,
-        ],
-        bulkItems: const [],
-      );
+      nextDraft = only.isRemote
+          ? nextDraft.copyWith(
+              sourceType: MediaSourceType.remoteUrl,
+              mediaUrl: only.mediaUrl!,
+              clearFile: true,
+              rating: only.effectiveRating(nextDraft.rating),
+              generalTags: [
+                ...nextDraft.generalTags,
+                for (final tag in only.additionalTags)
+                  if (!nextDraft.generalTags.contains(tag)) tag,
+              ],
+              bulkItems: const [],
+            )
+          : nextDraft.copyWith(
+              sourceType: MediaSourceType.localFile,
+              fileName: only.fileName,
+              filePath: only.filePath,
+              fileBytes: only.fileBytes,
+              thumbnailBytes: only.thumbnailBytes,
+              fileSizeBytes: only.fileSizeBytes,
+              rating: only.effectiveRating(nextDraft.rating),
+              generalTags: [
+                ...nextDraft.generalTags,
+                for (final tag in only.additionalTags)
+                  if (!nextDraft.generalTags.contains(tag)) tag,
+              ],
+              bulkItems: const [],
+            );
     } else if (remainingItems.isNotEmpty) {
       nextDraft = nextDraft.copyWith(bulkItems: remainingItems);
     }
@@ -1223,7 +1396,9 @@ class UploadFlowViewModel extends ChangeNotifier {
       final hydratedBulk = <BulkMediaItem>[];
       for (final item in restored.bulkItems) {
         var nextItem = item;
-        if (item.filePath != null && item.filePath!.isNotEmpty) {
+        if (!item.isRemote &&
+            item.filePath != null &&
+            item.filePath!.isNotEmpty) {
           try {
             final file = File(item.filePath!);
             if (!await file.exists()) {

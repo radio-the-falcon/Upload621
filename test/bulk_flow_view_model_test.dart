@@ -25,6 +25,7 @@ class _RecordingUploadRepository implements UploadRepository {
     postCount: 2,
   );
   final List<String> uploadedFileNames = [];
+  final List<String> uploadedMediaUrls = [];
   final List<String> uploadedParentIds = [];
   final List<PostRating> uploadedRatings = [];
   final List<List<String>> uploadedGeneralTags = [];
@@ -39,11 +40,12 @@ class _RecordingUploadRepository implements UploadRepository {
     void Function(double progress)? onProgress,
   }) async {
     requestTimestamps.add(DateTime.now());
-    final name = draft.fileName ?? 'unknown';
+    final name = draft.fileName ?? draft.mediaUrl;
     if (failOnFileName == name) {
       throw customException ?? Exception('Simulated failure for $name');
     }
     uploadedFileNames.add(name);
+    uploadedMediaUrls.add(draft.mediaUrl);
     uploadedParentIds.add(draft.parentId);
     uploadedRatings.add(draft.rating);
     uploadedGeneralTags.add(draft.generalTags);
@@ -414,5 +416,29 @@ void main() {
     await vm.submitUpload();
 
     expect(repo.updatedPoolPostIds.last, [10, 20, 100, 102, 101]);
+  });
+
+  test('addRemoteUrls creates reorderable bulk queue and uploads URLs sequentially', () async {
+    final repo = _RecordingUploadRepository();
+    final vm = UploadFlowViewModel(
+      uploadRepository: repo,
+      minRequestInterval: Duration.zero,
+    );
+
+    vm.addRemoteUrls([
+      'https://d.furaffinity.net/art/page_1.png',
+      'https://d.furaffinity.net/art/page_2.png',
+    ]);
+
+    expect(vm.draft.isBulk, isTrue);
+    expect(vm.draft.bulkItems.every((i) => i.isRemote), isTrue);
+
+    vm.moveBulkItem(1, 0);
+    await vm.submitUpload();
+
+    expect(repo.uploadedMediaUrls, [
+      'https://d.furaffinity.net/art/page_2.png',
+      'https://d.furaffinity.net/art/page_1.png',
+    ]);
   });
 }

@@ -386,5 +386,62 @@ void main() {
       final single = await service.getPool(12, credentials: creds);
       expect(single.postIds, [1, 2]);
     });
+
+    test(
+      'E621ApiService fetchCurrentUserProfile fetches upload_slots',
+      () async {
+        final client = MockClient((request) async {
+          if (request.url.path == '/users.json') {
+            expect(
+              request.url.queryParameters['search[name_matches]'],
+              'Tester',
+            );
+            return http.Response(
+              jsonEncode([
+                {
+                  'id': 111,
+                  'name': 'tester_other',
+                  'base_upload_limit': 5,
+                  'post_upload_count': 2,
+                  'can_upload_free': false,
+                },
+                {
+                  'id': 54321,
+                  'name': 'tester',
+                  'base_upload_limit': 10,
+                  'post_upload_count': 42,
+                  'upload_karma': 20,
+                  'can_upload_free': false,
+                },
+              ]),
+              200,
+            );
+          }
+          if (request.url.path == '/users/54321/upload_limit.json') {
+            return http.Response(
+              jsonEncode({'id': 54321, 'upload_slots': 8}),
+              200,
+            );
+          }
+          return http.Response('Not found', 404);
+        });
+
+        final service = E621ApiService(
+          client: client,
+          profileRequestDelay: Duration.zero,
+        );
+        final profile = await service.fetchCurrentUserProfile(
+          const E621Credentials(username: 'Tester', apiKey: 'secret_key'),
+        );
+
+        expect(profile, isNotNull);
+        expect(profile!.id, 54321);
+        expect(profile.name, 'tester');
+        expect(profile.uploadSlots, 8);
+        expect(profile.uploadKarma, 20);
+        expect(profile.remainingUploadSlots, 8);
+        expect(profile.postUploadCount, 42);
+      },
+    );
   });
 }

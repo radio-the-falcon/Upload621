@@ -7,9 +7,11 @@ import 'package:upload621/data/repositories/upload_repository.dart';
 import 'package:upload621/data/services/credentials_storage.dart';
 import 'package:upload621/data/services/draft_storage.dart';
 import 'package:upload621/domain/models/e621_credentials.dart';
+import 'package:upload621/domain/models/e621_user_profile.dart';
 import 'package:upload621/domain/models/post_rating.dart';
 import 'package:upload621/domain/models/tag_search_result.dart';
 import 'package:upload621/main.dart';
+import 'package:upload621/ui/core/theme/app_theme.dart';
 import 'package:upload621/ui/core/widgets/space_separated_tag_list_box.dart';
 import 'package:upload621/ui/features/auth/view_models/auth_view_model.dart';
 import 'package:upload621/ui/features/upload/view_models/upload_flow_view_model.dart';
@@ -579,7 +581,7 @@ void main() {
   });
 
   testWidgets(
-    'tapping Upload621 logo prompts save or discard and returns home',
+    'tapping New post button prompts save or discard and returns home',
     (WidgetTester tester) async {
       final tempDir = Directory.systemTemp.createTempSync(
         'upload621_home_test_',
@@ -610,8 +612,13 @@ void main() {
       viewModel.goToStep(UploadStep.postDetails);
       await tester.pumpAndSettle();
 
-      // Tap Upload621 brand title -> prompts Save / Discard / Cancel
+      // Tapping Upload621 logo no longer navigates home
       await tester.tap(find.text('Upload621'));
+      await tester.pumpAndSettle();
+      expect(find.text('Return to Home?'), findsNothing);
+
+      // Tap New post button -> prompts Save / Discard / Cancel
+      await tester.tap(find.text('New post'));
       await tester.pumpAndSettle();
 
       expect(find.text('Return to Home?'), findsOneWidget);
@@ -625,4 +632,376 @@ void main() {
       expect(viewModel.draft.hasMedia, isFalse);
     },
   );
+
+  testWidgets(
+    'adding multiple URLs in SpaceSeparatedTagListBox keeps earlier URLs',
+    (WidgetTester tester) async {
+      final viewModel = UploadFlowViewModel(
+        uploadRepository: DummyUploadRepository(simulatedDelay: Duration.zero),
+      );
+      final authViewModel = AuthViewModel(
+        storage: CredentialsStorage(),
+        initialCredentials: const E621Credentials(
+          username: 'tester',
+          apiKey: 'dummy_key',
+        ),
+      );
+
+      await tester.pumpWidget(
+        Upload621App(viewModel: viewModel, authViewModel: authViewModel),
+      );
+
+      await tester.enterText(
+        find.byType(TextField).first,
+        'https://d.furaffinity.net/art/one.png ',
+      );
+      await tester.pump();
+      expect(viewModel.remoteUrls, ['https://d.furaffinity.net/art/one.png']);
+
+      await tester.enterText(
+        find.byType(TextField).last,
+        'https://d.furaffinity.net/art/two.png ',
+      );
+      await tester.pump();
+      expect(viewModel.remoteUrls, [
+        'https://d.furaffinity.net/art/one.png',
+        'https://d.furaffinity.net/art/two.png',
+      ]);
+      expect(viewModel.draft.isBulk, isTrue);
+    },
+  );
+
+  testWidgets('accepting suggested URLs preserves previously added URLs', (
+    WidgetTester tester,
+  ) async {
+    final viewModel = UploadFlowViewModel(
+      uploadRepository: DummyUploadRepository(simulatedDelay: Duration.zero),
+    );
+    final authViewModel = AuthViewModel(
+      storage: CredentialsStorage(),
+      initialCredentials: const E621Credentials(
+        username: 'tester',
+        apiKey: 'dummy_key',
+      ),
+    );
+
+    await tester.pumpWidget(
+      Upload621App(viewModel: viewModel, authViewModel: authViewModel),
+    );
+
+    // Paste first non-whitelisted bsky URL and accept suggestion
+    await tester.enterText(
+      find.byType(TextField).first,
+      'https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:abc/bafkrei1@jpeg',
+    );
+    await tester.pump();
+    await tester.ensureVisible(find.text('Use suggested URL'));
+    await tester.tap(find.text('Use suggested URL'));
+    await tester.pump();
+
+    expect(viewModel.remoteUrls, [
+      'https://bsky.social/xrpc/com.atproto.sync.getBlob?cid=bafkrei1&did=did:plc:abc',
+    ]);
+
+    // Paste second non-whitelisted bsky URL and accept suggestion -> both kept!
+    await tester.enterText(
+      find.byType(TextField).last,
+      'https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:abc/bafkrei2@jpeg',
+    );
+    await tester.pump();
+    await tester.ensureVisible(find.text('Use suggested URL'));
+    await tester.tap(find.text('Use suggested URL'));
+    await tester.pump();
+
+    expect(viewModel.remoteUrls, [
+      'https://bsky.social/xrpc/com.atproto.sync.getBlob?cid=bafkrei1&did=did:plc:abc',
+      'https://bsky.social/xrpc/com.atproto.sync.getBlob?cid=bafkrei2&did=did:plc:abc',
+    ]);
+    expect(viewModel.draft.isBulk, isTrue);
+  });
+
+  test('AppTheme uses InstrumentSans across text styles', () {
+    final theme = AppTheme.darkTheme;
+    final textTheme = theme.textTheme;
+
+    expect(textTheme.displayLarge?.fontFamily, 'InstrumentSans');
+    expect(textTheme.displayMedium?.fontFamily, 'InstrumentSans');
+    expect(textTheme.displaySmall?.fontFamily, 'InstrumentSans');
+    expect(textTheme.headlineLarge?.fontFamily, 'InstrumentSans');
+    expect(textTheme.headlineMedium?.fontFamily, 'InstrumentSans');
+    expect(textTheme.headlineSmall?.fontFamily, 'InstrumentSans');
+    expect(textTheme.titleLarge?.fontFamily, 'InstrumentSans');
+    expect(textTheme.titleMedium?.fontFamily, 'InstrumentSans');
+    expect(textTheme.titleSmall?.fontFamily, 'InstrumentSans');
+    expect(textTheme.bodyLarge?.fontFamily, 'InstrumentSans');
+    expect(textTheme.bodyMedium?.fontFamily, 'InstrumentSans');
+    expect(textTheme.bodySmall?.fontFamily, 'InstrumentSans');
+    expect(textTheme.labelLarge?.fontFamily, 'InstrumentSans');
+    expect(textTheme.labelMedium?.fontFamily, 'InstrumentSans');
+    expect(textTheme.labelSmall?.fontFamily, 'InstrumentSans');
+  });
+
+  testWidgets(
+    'AppBar displays upload limit, upload count, and clickable username link',
+    (WidgetTester tester) async {
+      final launchedUrls = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/url_launcher'),
+            (MethodCall call) async {
+              if (call.method == 'launch' || call.method == 'launchUrl') {
+                final args = call.arguments as Map<dynamic, dynamic>;
+                launchedUrls.add(args['url'] as String);
+                return true;
+              }
+              if (call.method == 'canLaunch' || call.method == 'canLaunchUrl') {
+                return true;
+              }
+              return null;
+            },
+          );
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(
+              const MethodChannel('plugins.flutter.io/url_launcher'),
+              null,
+            ),
+      );
+
+      final viewModel = UploadFlowViewModel(
+        uploadRepository: DummyUploadRepository(simulatedDelay: Duration.zero),
+      );
+      final authViewModel = AuthViewModel(
+        storage: CredentialsStorage(),
+        initialCredentials: const E621Credentials(
+          username: 'tester',
+          apiKey: 'dummy_key',
+        ),
+        initialUserProfile: const E621UserProfile(
+          id: 98765,
+          name: 'tester',
+          baseUploadLimit: 10,
+          uploadSlots: 8,
+          uploadKarma: 20,
+          pendingUploadCount: 4,
+          postUploadCount: 84,
+        ),
+      );
+
+      await tester.pumpWidget(
+        Upload621App(viewModel: viewModel, authViewModel: authViewModel),
+      );
+
+      expect(find.text('8 slots left'), findsOneWidget);
+      expect(find.text('tester'), findsOneWidget);
+      expect(find.text('🌟'), findsOneWidget);
+      expect(find.text('20'), findsOneWidget);
+
+      await tester.tap(find.text('8 slots left'));
+      await tester.pump();
+      await tester.tap(find.text('tester'));
+      await tester.pump();
+
+      expect(launchedUrls, [
+        'https://e621.net/users/98765/upload_limit',
+        'https://e621.net/users/98765',
+      ]);
+    },
+  );
+
+  testWidgets(
+    'AppBar shows red 0 upload slots remaining pill at limit and hides limit when canUploadFree',
+    (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final viewModel = UploadFlowViewModel(
+        uploadRepository: DummyUploadRepository(simulatedDelay: Duration.zero),
+      );
+      final atLimitAuth = AuthViewModel(
+        storage: CredentialsStorage(),
+        initialCredentials: const E621Credentials(
+          username: 'tester',
+          apiKey: 'dummy_key',
+        ),
+        initialUserProfile: const E621UserProfile(
+          id: 98765,
+          name: 'tester',
+          baseUploadLimit: 10,
+          uploadSlots: 0,
+          postUploadCount: 84,
+        ),
+      );
+
+      await tester.pumpWidget(
+        Upload621App(viewModel: viewModel, authViewModel: atLimitAuth),
+      );
+
+      expect(find.text('0 slots left'), findsOneWidget);
+      expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
+
+      final freeAuth = AuthViewModel(
+        storage: CredentialsStorage(),
+        initialCredentials: const E621Credentials(
+          username: 'tester',
+          apiKey: 'dummy_key',
+        ),
+        initialUserProfile: const E621UserProfile(
+          id: 98765,
+          name: 'tester',
+          baseUploadLimit: 10,
+          uploadSlots: 0,
+          postUploadCount: 84,
+          canUploadFree: true,
+        ),
+      );
+
+      await tester.pumpWidget(
+        Upload621App(viewModel: viewModel, authViewModel: freeAuth),
+      );
+
+      expect(find.text('0 slots left'), findsNothing);
+      expect(find.text('Uploads: 84'), findsOneWidget);
+    },
+  );
+
+  testWidgets('Error logs button is hidden unless Alt key is held down', (
+    WidgetTester tester,
+  ) async {
+    final viewModel = UploadFlowViewModel(
+      uploadRepository: DummyUploadRepository(simulatedDelay: Duration.zero),
+    );
+    final authViewModel = AuthViewModel(
+      storage: CredentialsStorage(),
+      initialCredentials: const E621Credentials(
+        username: 'tester',
+        apiKey: 'dummy_key',
+      ),
+    );
+
+    await tester.pumpWidget(
+      Upload621App(viewModel: viewModel, authViewModel: authViewModel),
+    );
+
+    expect(find.byIcon(Icons.receipt_long_outlined), findsNothing);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.pump();
+    expect(find.byIcon(Icons.receipt_long_outlined), findsOneWidget);
+
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.pump();
+    expect(find.byIcon(Icons.receipt_long_outlined), findsNothing);
+  });
+
+  testWidgets(
+    'Clicking Upload with 0 slots left shows popup and lets user save draft',
+    (WidgetTester tester) async {
+      final tempDir = Directory.systemTemp.createTempSync(
+        'upload621_zero_slots_',
+      );
+      addTearDown(() {
+        if (tempDir.existsSync()) {
+          tempDir.deleteSync(recursive: true);
+        }
+      });
+
+      final draftStorage = DraftStorage(homeDirectoryPath: tempDir.path);
+      final viewModel = UploadFlowViewModel(
+        uploadRepository: DummyUploadRepository(simulatedDelay: Duration.zero),
+        draftStorage: draftStorage,
+      );
+      final authViewModel = AuthViewModel(
+        storage: CredentialsStorage(homeDirectoryPath: tempDir.path),
+        initialCredentials: const E621Credentials(
+          username: 'tester',
+          apiKey: 'dummy_key',
+        ),
+        initialUserProfile: const E621UserProfile(
+          id: 98765,
+          name: 'tester',
+          baseUploadLimit: 10,
+          uploadSlots: 0,
+          postUploadCount: 84,
+        ),
+      );
+
+      viewModel.setMediaUrl('https://d.furaffinity.net/art/zero_slots.png');
+      viewModel.addSourceUrl('https://artist.example/post/1');
+      viewModel.addArtistTag('cool_artist');
+      for (var i = 0; i < 10; i++) {
+        viewModel.addGeneralTag('tag_$i');
+      }
+      viewModel.goToStep(UploadStep.reviewAndUpload);
+
+      await tester.pumpWidget(
+        Upload621App(viewModel: viewModel, authViewModel: authViewModel),
+      );
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Upload'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('No Upload Slots Left'), findsOneWidget);
+      expect(viewModel.uploadResult, isNull);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Save as draft'));
+      for (var i = 0; i < 20; i++) {
+        await tester.pump();
+        if (viewModel.currentStep == UploadStep.selectMedia) {
+          break;
+        }
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+      }
+      await tester.pumpAndSettle();
+
+      expect(viewModel.currentStep, UploadStep.selectMedia);
+      final drafts = await tester.runAsync(() => draftStorage.loadDrafts());
+      expect(drafts, hasLength(1));
+    },
+  );
+
+  test('AuthViewModel refreshes user profile on load and periodically in background', () async {
+    final tempDir = Directory.systemTemp.createTempSync(
+      'upload621_profile_poll_',
+    );
+    addTearDown(() {
+      if (tempDir.existsSync()) {
+        tempDir.deleteSync(recursive: true);
+      }
+    });
+
+    final storage = CredentialsStorage(homeDirectoryPath: tempDir.path);
+    await storage.save(
+      const E621Credentials(username: 'tester', apiKey: 'key'),
+    );
+
+    var fetchCount = 0;
+    final authViewModel = AuthViewModel(
+      storage: storage,
+      profileRefreshInterval: const Duration(milliseconds: 30),
+      fetchUserProfile: (creds) async {
+        fetchCount++;
+        return E621UserProfile(
+          id: 98765,
+          name: creds.username,
+          baseUploadLimit: 10,
+          uploadSlots: 10 - fetchCount,
+          postUploadCount: 20,
+        );
+      },
+    );
+    addTearDown(authViewModel.dispose);
+
+    await authViewModel.loadCredentials();
+    await Future<void>.delayed(const Duration(milliseconds: 110));
+
+    expect(fetchCount, greaterThanOrEqualTo(2));
+    expect(authViewModel.userProfile?.remainingUploadSlots, lessThan(10));
+  });
 }

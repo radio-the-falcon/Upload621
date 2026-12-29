@@ -93,6 +93,7 @@ class SavedUploadDraft {
               'file_name': item.fileName,
               'file_path': item.filePath,
               'file_size_bytes': item.fileSizeBytes,
+              if (item.mediaUrl != null) 'media_url': item.mediaUrl,
               if (item.ratingOverride != null)
                 'rating_override': item.ratingOverride!.code,
               if (item.additionalTags.isNotEmpty)
@@ -152,6 +153,7 @@ class SavedUploadDraft {
               fileName: item['file_name']?.toString() ?? 'file',
               filePath: item['file_path'] as String?,
               fileSizeBytes: (item['file_size_bytes'] as num?)?.toInt(),
+              mediaUrl: item['media_url'] as String?,
               ratingOverride: item['rating_override'] != null
                   ? PostRating.values.firstWhere(
                       (r) => r.code == item['rating_override'].toString(),

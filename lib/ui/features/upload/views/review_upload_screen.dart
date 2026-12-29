@@ -9,14 +9,63 @@ import 'package:upload621/domain/models/upload_draft.dart';
 import 'package:upload621/domain/models/upload_result.dart';
 import 'package:upload621/ui/core/widgets/confetti_overlay.dart';
 import 'package:upload621/ui/core/widgets/media_preview_layout.dart';
+import 'package:upload621/ui/features/auth/view_models/auth_view_model.dart';
 
 import '../view_models/upload_flow_view_model.dart';
 
 /// Step 3: Reviews the upload draft, triggers the upload, and links to the post.
 class ReviewUploadScreen extends StatelessWidget {
-  const ReviewUploadScreen({super.key, required this.viewModel});
+  const ReviewUploadScreen({
+    super.key,
+    required this.viewModel,
+    this.authViewModel,
+  });
 
   final UploadFlowViewModel viewModel;
+  final AuthViewModel? authViewModel;
+
+  Future<void> _handleSubmit(
+    BuildContext context,
+    VoidCallback submitAction,
+  ) async {
+    final isAtLimit = authViewModel?.userProfile?.isUploadLimitReached ?? false;
+    if (!isAtLimit) {
+      submitAction();
+      return;
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('No Upload Slots Left'),
+        content: const Text(
+          'You have 0 upload slots left in the review queue. '
+          'Please save this as a draft to upload later once a moderator '
+          'has cleared your queue.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              Navigator.of(dialogContext).pop();
+              await viewModel.saveCurrentAsDraft();
+              viewModel.resetFlow();
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Draft saved to ~/.upload621/drafts.'),
+                ),
+              );
+            },
+            child: const Text('Save as draft'),
+          ),
+        ],
+      ),
+    );
+  }
 
   Future<void> _openInBrowser(BuildContext context, String url) async {
     final uri = Uri.tryParse(url);
@@ -209,7 +258,10 @@ class ReviewUploadScreen extends StatelessWidget {
                                 child: FilledButton.icon(
                                   onPressed: isApplyingPool
                                       ? null
-                                      : viewModel.retryFailedBulkItems,
+                                      : () => _handleSubmit(
+                                          context,
+                                          viewModel.retryFailedBulkItems,
+                                        ),
                                   icon: const Icon(Icons.refresh),
                                   label: Text('Retry Failed ($failedCount)'),
                                   style: FilledButton.styleFrom(
@@ -247,7 +299,10 @@ class ReviewUploadScreen extends StatelessWidget {
                                 child: FilledButton.icon(
                                   onPressed: isUploading || isApplyingPool
                                       ? null
-                                      : viewModel.submitUpload,
+                                      : () => _handleSubmit(
+                                          context,
+                                          viewModel.submitUpload,
+                                        ),
                                   icon: const Icon(Icons.cloud_upload_outlined),
                                   label: Text(
                                     isUploading || isApplyingPool
@@ -310,7 +365,10 @@ class ReviewUploadScreen extends StatelessWidget {
                                 context,
                                 'https://e621.net/pools/${completedPool.id}',
                               ),
-                        onRetryFailed: viewModel.retryFailedBulkItems,
+                        onRetryFailed: () => _handleSubmit(
+                          context,
+                          viewModel.retryFailedBulkItems,
+                        ),
                         onPoolSucceeded: viewModel.applyPoolToSucceededPosts,
                         onSaveForLater: () => _saveForLater(context),
                         onUploadAnother: viewModel.resetFlow,

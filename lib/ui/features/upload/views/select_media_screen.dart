@@ -10,6 +10,7 @@ import 'package:upload621/domain/models/upload_draft.dart';
 import 'package:upload621/domain/models/upload_whitelist.dart';
 import 'package:upload621/ui/core/widgets/app_credit_footer.dart';
 import 'package:upload621/ui/core/widgets/media_thumbnail_card.dart';
+import 'package:upload621/ui/core/widgets/space_separated_tag_list_box.dart';
 import 'package:upload621/ui/core/widgets/video_first_frame_preview.dart';
 
 import '../view_models/upload_flow_view_model.dart';
@@ -25,31 +26,13 @@ class SelectMediaScreen extends StatefulWidget {
 }
 
 class _SelectMediaScreenState extends State<SelectMediaScreen> {
-  late final TextEditingController _urlController;
+  String _pendingUrlText = '';
+  int _urlInputResetToken = 0;
   bool _isDragging = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _urlController = TextEditingController(
-      text: widget.viewModel.draft.mediaUrl,
-    );
-  }
-
-  @override
-  void didUpdateWidget(covariant SelectMediaScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final vmUrl = widget.viewModel.draft.mediaUrl;
-    if (_urlController.text != vmUrl &&
-        widget.viewModel.draft.sourceType != MediaSourceType.remoteUrl) {
-      _urlController.text = vmUrl;
-    }
-  }
-
-  @override
-  void dispose() {
-    _urlController.dispose();
-    super.dispose();
+  void _resetPendingUrlInput() {
+    _pendingUrlText = '';
+    _urlInputResetToken++;
   }
 
   Future<void> _pickImages({bool append = false}) async {
@@ -98,7 +81,7 @@ class _SelectMediaScreenState extends State<SelectMediaScreen> {
       }
       if (validItems.isEmpty) return;
 
-      _urlController.clear();
+      _resetPendingUrlInput();
       if (append) {
         widget.viewModel.addBulkFiles(validItems);
       } else {
@@ -149,7 +132,7 @@ class _SelectMediaScreenState extends State<SelectMediaScreen> {
       }
       if (validItems.isEmpty) return;
 
-      _urlController.clear();
+      _resetPendingUrlInput();
       if (widget.viewModel.draft.isBulk ||
           widget.viewModel.draft.sourceType == MediaSourceType.localFile) {
         widget.viewModel.addBulkFiles(validItems);
@@ -164,13 +147,37 @@ class _SelectMediaScreenState extends State<SelectMediaScreen> {
     }
   }
 
-  Future<void> _pasteFromClipboard() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text?.trim();
-    if (text == null || text.isEmpty) return;
+  List<String> _parseUrlEntries(String raw) {
+    return raw
+        .split(RegExp(r'[\s\n]+'))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList(growable: false);
+  }
 
-    _urlController.text = text;
-    widget.viewModel.setMediaUrl(text);
+  void _onUrlInputChanged(String text) {
+    final draft = widget.viewModel.draft;
+    final hadCommittedSingleUrl =
+        _pendingUrlText.isEmpty &&
+        !draft.isBulk &&
+        draft.sourceType == MediaSourceType.remoteUrl &&
+        draft.mediaUrl.trim().isNotEmpty;
+    _pendingUrlText = text;
+    final entries = _parseUrlEntries(text);
+
+    if (text.isEmpty && (hadCommittedSingleUrl || draft.isBulk)) {
+      setState(() {});
+      return;
+    }
+
+    if (!hadCommittedSingleUrl &&
+        !draft.isBulk &&
+        draft.sourceType != MediaSourceType.localFile &&
+        entries.length <= 1) {
+      widget.viewModel.setMediaUrl(text);
+    } else {
+      setState(() {});
+    }
   }
 
   Future<void> _showResumeDraftDialog() async {
@@ -331,16 +338,60 @@ class _SelectMediaScreenState extends State<SelectMediaScreen> {
   Widget build(BuildContext context) {
     final draft = widget.viewModel.draft;
     final colorScheme = Theme.of(context).colorScheme;
-    final urlText = _urlController.text.trim();
-    final urlError = urlText.isEmpty
+    final committedRemoteUrls = draft.isBulk
+        ? widget.viewModel.remoteUrls
+        : (draft.sourceType == MediaSourceType.remoteUrl &&
+                  draft.mediaUrl.trim().isNotEmpty &&
+                  _pendingUrlText.trim() != draft.mediaUrl.trim()
+              ? [draft.mediaUrl.trim()]
+              : const <String>[]);
+    final pendingEntries = _parseUrlEntries(_pendingUrlText);
+    final allCheckedUrls = [
+      ...committedRemoteUrls,
+      for (final entry in pendingEntries)
+        if (!committedRemoteUrls.contains(entry)) entry,
+    ];
+
+    final invalidErrors = <String>[];
+    final suggestedCommitted = <(int index, String suggested)>[];
+    final suggestedPending = <String>[];
+
+    for (var i = 0; i < committedRemoteUrls.length; i++) {
+      final url = committedRemoteUrls[i];
+      final err = UploadWhitelist.validateUrl(url);
+      if (err != null) {
+        invalidErrors.add(err);
+        final suggestion = UploadWhitelist.suggestWhitelistedUrl(url);
+        if (suggestion != null) {
+          suggestedCommitted.add((i, suggestion));
+        }
+      }
+    }
+
+    for (final entry in pendingEntries) {
+      if (committedRemoteUrls.contains(entry)) continue;
+      final err = UploadWhitelist.validateUrl(entry);
+      if (err != null) {
+        invalidErrors.add(err);
+        final suggestion = UploadWhitelist.suggestWhitelistedUrl(entry);
+        if (suggestion != null) {
+          suggestedPending.add(suggestion);
+        }
+      }
+    }
+
+    final urlError = invalidErrors.isEmpty
         ? null
-        : UploadWhitelist.validateUrl(urlText);
-    final matchedRule = urlText.isEmpty
-        ? null
-        : UploadWhitelist.matchUrl(urlText);
-    final suggestedUrl = urlError == null
-        ? null
-        : UploadWhitelist.suggestWhitelistedUrl(urlText);
+        : invalidErrors.length == 1
+        ? invalidErrors.first
+        : '${invalidErrors.length} URLs are not whitelisted.';
+    final matchedRule = allCheckedUrls.length == 1 && invalidErrors.isEmpty
+        ? UploadWhitelist.matchUrl(allCheckedUrls.first)
+        : null;
+    final allSuggestions = [
+      for (final pair in suggestedCommitted) pair.$2,
+      ...suggestedPending,
+    ];
 
     return Column(
       children: [
@@ -387,7 +438,7 @@ class _SelectMediaScreenState extends State<SelectMediaScreen> {
                                 widget.viewModel.sortBulkItemsByFilename,
                             onAddMore: () => _pickImages(append: true),
                             onClearAll: () {
-                              _urlController.clear();
+                              setState(_resetPendingUrlInput);
                               widget.viewModel.clearMedia();
                             },
                           )
@@ -395,7 +446,7 @@ class _SelectMediaScreenState extends State<SelectMediaScreen> {
                             draft: draft,
                             onPickImage: () => _pickImages(append: false),
                             onClear: () {
-                              _urlController.clear();
+                              setState(_resetPendingUrlInput);
                               widget.viewModel.clearMedia();
                             },
                           ),
@@ -451,40 +502,42 @@ class _SelectMediaScreenState extends State<SelectMediaScreen> {
                   ],
                 ),
                 const SizedBox(height: 16),
-                TextField(
-                  controller: _urlController,
-                  keyboardType: TextInputType.url,
-                  decoration: InputDecoration(
-                    labelText: 'Direct Media URL',
-                    hintText: 'https://d.furaffinity.net/art/example.png',
-                    prefixIcon: const Icon(Icons.link),
-                    errorText: urlError,
-                    helperText: matchedRule != null
-                        ? 'Whitelisted: ${matchedRule.name}'
-                        : null,
-                    suffixIcon: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (_urlController.text.isNotEmpty)
-                          IconButton(
-                            tooltip: 'Clear URL',
-                            onPressed: () {
-                              _urlController.clear();
-                              widget.viewModel.clearMedia();
-                            },
-                            icon: const Icon(Icons.close),
-                          ),
-                        IconButton(
-                          tooltip: 'Paste from clipboard',
-                          onPressed: _pasteFromClipboard,
-                          icon: const Icon(Icons.content_paste),
-                        ),
-                      ],
-                    ),
-                  ),
-                  onChanged: widget.viewModel.setMediaUrl,
+                Text(
+                  'Direct Media URLs',
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(fontWeight: FontWeight.w600),
                 ),
-                if (suggestedUrl != null) ...[
+                const SizedBox(height: 6),
+                SpaceSeparatedTagListBox(
+                  key: ValueKey(_urlInputResetToken),
+                  tags: committedRemoteUrls,
+                  onAddTag: widget.viewModel.addRemoteUrl,
+                  onUpdateTag: widget.viewModel.updateRemoteUrlAt,
+                  onRemoveTag: widget.viewModel.removeRemoteUrlAt,
+                  onTextChanged: _onUrlInputChanged,
+                  hintText:
+                      'Paste media URL and press Space or Enter to add...',
+                  entryIcon: Icons.link,
+                  inputIcon: Icons.add_link,
+                  keyboardType: TextInputType.url,
+                ),
+                if (matchedRule != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    'Whitelisted: ${matchedRule.name}',
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: colorScheme.primary),
+                  ),
+                ],
+                if (urlError != null) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    urlError,
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: colorScheme.error),
+                  ),
+                ],
+                if (allSuggestions.isNotEmpty) ...[
                   const SizedBox(height: 10),
                   Card(
                     child: Padding(
@@ -493,7 +546,9 @@ class _SelectMediaScreenState extends State<SelectMediaScreen> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
-                            'Whitelisted original URL available:',
+                            allSuggestions.length == 1
+                                ? 'Whitelisted original URL available:'
+                                : '${allSuggestions.length} whitelisted original URLs available:',
                             style: Theme.of(context).textTheme.labelMedium
                                 ?.copyWith(
                                   color: colorScheme.primary,
@@ -502,8 +557,8 @@ class _SelectMediaScreenState extends State<SelectMediaScreen> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            suggestedUrl,
-                            maxLines: 2,
+                            allSuggestions.join('\n'),
+                            maxLines: 4,
                             overflow: TextOverflow.ellipsis,
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
@@ -512,11 +567,35 @@ class _SelectMediaScreenState extends State<SelectMediaScreen> {
                             alignment: Alignment.centerRight,
                             child: FilledButton.tonalIcon(
                               onPressed: () {
-                                _urlController.text = suggestedUrl;
-                                widget.viewModel.setMediaUrl(suggestedUrl);
+                                for (final pair in suggestedCommitted) {
+                                  widget.viewModel.updateRemoteUrlAt(
+                                    pair.$1,
+                                    pair.$2,
+                                  );
+                                }
+                                if (suggestedPending.isNotEmpty) {
+                                  if (committedRemoteUrls.isEmpty &&
+                                      suggestedPending.length == 1 &&
+                                      !draft.isBulk &&
+                                      draft.sourceType !=
+                                          MediaSourceType.localFile) {
+                                    widget.viewModel.setMediaUrl(
+                                      suggestedPending.first,
+                                    );
+                                  } else {
+                                    widget.viewModel.addRemoteUrls(
+                                      suggestedPending,
+                                    );
+                                  }
+                                  setState(_resetPendingUrlInput);
+                                }
                               },
                               icon: const Icon(Icons.auto_fix_high, size: 16),
-                              label: const Text('Use suggested URL'),
+                              label: Text(
+                                allSuggestions.length == 1
+                                    ? 'Use suggested URL'
+                                    : 'Use suggested URLs',
+                              ),
                             ),
                           ),
                         ],
@@ -987,7 +1066,7 @@ class _BulkMediaQueueCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Bulk Upload Queue (${items.length} files)',
+                        'Bulk Upload Queue (${items.length} items)',
                         style: Theme.of(context).textTheme.titleSmall
                             ?.copyWith(fontWeight: FontWeight.w700),
                       ),
@@ -1071,14 +1150,19 @@ class _BulkMediaQueueCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 10),
                         MediaThumbnailCard(
-                          draft: UploadDraft(
-                            sourceType: MediaSourceType.localFile,
-                            fileName: item.fileName,
-                            filePath: item.filePath,
-                            fileBytes: item.fileBytes,
-                            thumbnailBytes: item.thumbnailBytes,
-                            fileSizeBytes: item.fileSizeBytes,
-                          ),
+                          draft: item.isRemote
+                              ? UploadDraft(
+                                  sourceType: MediaSourceType.remoteUrl,
+                                  mediaUrl: item.mediaUrl!,
+                                )
+                              : UploadDraft(
+                                  sourceType: MediaSourceType.localFile,
+                                  fileName: item.fileName,
+                                  filePath: item.filePath,
+                                  fileBytes: item.fileBytes,
+                                  thumbnailBytes: item.thumbnailBytes,
+                                  fileSizeBytes: item.fileSizeBytes,
+                                ),
                           width: 52,
                           height: 52,
                         ),
@@ -1094,7 +1178,19 @@ class _BulkMediaQueueCard extends StatelessWidget {
                                 style: Theme.of(context).textTheme.bodyMedium
                                     ?.copyWith(fontWeight: FontWeight.w600),
                               ),
-                              if (sizeLabel.isNotEmpty)
+                              if (item.isRemote)
+                                Text(
+                                  item.mediaUrl!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.labelSmall
+                                      ?.copyWith(
+                                        color: colorScheme.onSurface.withValues(
+                                          alpha: 0.65,
+                                        ),
+                                      ),
+                                )
+                              else if (sizeLabel.isNotEmpty)
                                 Text(
                                   sizeLabel,
                                   style: Theme.of(context).textTheme.labelSmall

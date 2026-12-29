@@ -44,8 +44,8 @@ class AppCreditFooter extends StatelessWidget {
         builder: (context, snapshot) {
           final version = snapshot.data;
           final title = version == null
-              ? 'Upload621: Made by radio_the_falcon'
-              : 'Upload621 v$version: Made by radio_the_falcon';
+              ? 'Upload621: Made by Radio the Falcon 🐦🦅'
+              : 'Upload621 v$version: Made by Radio the Falcon 🐦🦅';
 
           return Wrap(
             alignment: WrapAlignment.center,

@@ -20,6 +20,7 @@ void main() {
   final authViewModel = AuthViewModel(
     storage: credentialsStorage,
     verifyCredentials: apiService.verifyCredentials,
+    fetchUserProfile: apiService.fetchCurrentUserProfile,
   )..loadCredentials();
   final uploadRepository = RemoteUploadRepository(
     apiService: apiService,

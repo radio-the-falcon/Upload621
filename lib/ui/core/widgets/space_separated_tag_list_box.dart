@@ -16,6 +16,7 @@ class SpaceSeparatedTagListBox extends StatefulWidget {
     required this.onUpdateTag,
     required this.onRemoveTag,
     this.onSearchTags,
+    this.onTextChanged,
     this.hintText = 'Type a tag and press Space to add...',
     this.entryIcon = Icons.label_outline,
     this.inputIcon = Icons.add,
@@ -30,6 +31,7 @@ class SpaceSeparatedTagListBox extends StatefulWidget {
   final void Function(int index, String newTag) onUpdateTag;
   final ValueChanged<int> onRemoveTag;
   final Future<List<TagSearchResult>> Function(String query)? onSearchTags;
+  final ValueChanged<String>? onTextChanged;
   final String hintText;
   final IconData entryIcon;
   final IconData inputIcon;
@@ -214,6 +216,7 @@ class _SpaceSeparatedTagListBoxState extends State<SpaceSeparatedTagListBox> {
 
   void _handleChanged(String value) {
     if (!value.contains(' ')) {
+      widget.onTextChanged?.call(value);
       _scheduleSearch(value);
       return;
     }
@@ -236,6 +239,7 @@ class _SpaceSeparatedTagListBoxState extends State<SpaceSeparatedTagListBox> {
       text: remainder,
       selection: TextSelection.collapsed(offset: remainder.length),
     );
+    widget.onTextChanged?.call(remainder);
     _scheduleSearch(remainder);
   }
 

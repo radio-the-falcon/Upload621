@@ -68,7 +68,12 @@ class UploadDraft {
 
   /// Whether the user has selected a valid local file, bulk batch, or URL.
   bool get hasMedia {
-    if (bulkItems.isNotEmpty) return true;
+    if (bulkItems.isNotEmpty) {
+      return bulkItems.every(
+        (item) =>
+            !item.isRemote || UploadWhitelist.matchUrl(item.mediaUrl!) != null,
+      );
+    }
     return switch (sourceType) {
       MediaSourceType.localFile =>
         (filePath != null && filePath!.isNotEmpty) || fileBytes != null,

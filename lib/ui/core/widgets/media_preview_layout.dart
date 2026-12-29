@@ -145,6 +145,12 @@ class MediaPreviewLayout extends StatelessWidget {
 }
 
 UploadDraft _draftForBulkItem(BulkMediaItem item) {
+  if (item.isRemote) {
+    return UploadDraft(
+      sourceType: MediaSourceType.remoteUrl,
+      mediaUrl: item.mediaUrl!,
+    );
+  }
   return UploadDraft(
     sourceType: MediaSourceType.localFile,
     fileName: item.fileName,

@@ -15,6 +15,7 @@ class BulkMediaItem {
     this.fileBytes,
     this.thumbnailBytes,
     this.fileSizeBytes,
+    this.mediaUrl,
     this.ratingOverride,
     this.additionalTags = const [],
     this.uploadStatus = BulkItemUploadStatus.pending,
@@ -29,7 +30,10 @@ class BulkMediaItem {
   final Uint8List? fileBytes;
   final Uint8List? thumbnailBytes;
   final int? fileSizeBytes;
+  final String? mediaUrl;
   final PostRating? ratingOverride;
+
+  bool get isRemote => mediaUrl != null && mediaUrl!.trim().isNotEmpty;
   final List<String> additionalTags;
   final BulkItemUploadStatus uploadStatus;
 
@@ -51,6 +55,7 @@ class BulkMediaItem {
     Uint8List? fileBytes,
     Uint8List? thumbnailBytes,
     int? fileSizeBytes,
+    String? mediaUrl,
     PostRating? ratingOverride,
     bool clearRatingOverride = false,
     List<String>? additionalTags,
@@ -69,6 +74,7 @@ class BulkMediaItem {
       fileBytes: fileBytes ?? this.fileBytes,
       thumbnailBytes: thumbnailBytes ?? this.thumbnailBytes,
       fileSizeBytes: fileSizeBytes ?? this.fileSizeBytes,
+      mediaUrl: mediaUrl ?? this.mediaUrl,
       ratingOverride: clearRatingOverride
           ? null
           : (ratingOverride ?? this.ratingOverride),

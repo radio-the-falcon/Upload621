@@ -11,7 +11,13 @@ class AppBrandTitle extends StatelessWidget {
       children: [
         Image.asset('assets/app_icon.png', width: 28, height: 28),
         const SizedBox(width: 10),
-        const Text('Upload621', style: TextStyle(fontWeight: FontWeight.bold)),
+        const Flexible(
+          child: Text(
+            'Upload621',
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+        ),
       ],
     );
   }
